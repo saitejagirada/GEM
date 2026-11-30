@@ -18,7 +18,10 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Used to capture inspection evidence photos when preparing tender records.",
-        "NSPhotoLibraryUsageDescription": "Used to attach local photos and PDFs to your tender preparation workspace."
+        "NSPhotoLibraryUsageDescription": "Used to attach local photos and PDFs to your tender preparation workspace.",
+        "UIBackgroundModes": [
+          "fetch"
+        ]
       }
     },
     "android": {
@@ -34,9 +37,20 @@
         "ACCESS_COARSE_LOCATION",
         "INTERNET",
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
       ]
     },
-    "plugins": []
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#0B4F71"
+        }
+      ]
+    ]
   }
 }

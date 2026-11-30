@@ -13,6 +13,7 @@ import {
   Animated,
   BackHandler,
   Image,
+  InteractionManager,
   Modal,
   Platform,
   Pressable,
@@ -25,7 +26,7 @@ import {
 } from 'react-native';
 import { ThemeProvider, useTheme, DESIGN_TOKENS } from './theme/ThemeContext';
 import { AnimatedProfileIcon, AppIcon, type AppIconName } from './components/AppIcons';
-import { DailyTrackerToastBanner } from './components/DailyTrackerNotificationUI';
+import { NativeDailyNotifications } from './services/NativeDailyNotifications';
 import { HomeScreen, type HomeNavigateParams } from './screens/HomeScreen';
 import { MarketplaceScreen } from './screens/MarketplaceScreen';
 import { BidsHubScreen } from './screens/BidsHubScreen';
@@ -216,6 +217,20 @@ const MainAppContent: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Wire real Android/iOS OS Notification Center + Background Fetch & tap-to-open tender routing
+  useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => {
+      void NativeDailyNotifications.initialize();
+    });
+    const unsubTap = NativeDailyNotifications.subscribeNotificationTaps((bid) => {
+      setSelectedBid(bid);
+    });
+    return () => {
+      task.cancel();
+      unsubTap();
+    };
+  }, []);
 
   const handleQuickLookup = useCallback(async () => {
     const trimmed = lookupInput.trim();
@@ -739,9 +754,6 @@ const MainAppContent: React.FC = () => {
           onPrepareDocuments={openPreparation}
         />
       )}
-
-      {/* Floating ChatGPT-style Daily Tracker Notification Toast */}
-      <DailyTrackerToastBanner onOpenBid={(bid) => setSelectedBid(bid)} />
 
       {/* Branded GeM Startup Launch Overlay (Zero blank screen on app start) */}
       {showSplash && (

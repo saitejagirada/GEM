@@ -35,7 +35,17 @@ export interface DailyNotificationPrefs {
   enabled: boolean;
   readIds: string[];
   dismissedIds: string[];
+  deliveredOsIds: string[];
   lastBannerShownId: string | null;
+}
+
+export interface ScheduledClosingAlertPlan {
+  identifier: string;
+  bidNumber: string;
+  triggerAtMs: number;
+  title: string;
+  body: string;
+  bid: DeconstructedBidDoc;
 }
 
 interface KeyValueStorage {
@@ -222,11 +232,65 @@ export function buildDailyTrackerNotifications(
   });
 }
 
+/**
+ * Computes exact future OS alarm schedules (24h and 3h before closing) for
+ * watched & tracked open tenders so Android/iOS Notification Center delivers
+ * reminders even when the app is completely closed.
+ */
+export function buildScheduledClosingAlerts(
+  radar: TenderRadarState,
+  nowMs: number = Date.now()
+): ScheduledClosingAlertPlan[] {
+  const plans: ScheduledClosingAlertPlan[] = [];
+  const seenBids = new Set<string>();
+  const candidates: DeconstructedBidDoc[] = [];
+
+  for (const entry of radar.watched) {
+    if (entry?.bid?.bidNumber && !seenBids.has(entry.bid.bidNumber)) {
+      seenBids.add(entry.bid.bidNumber);
+      candidates.push(entry.bid);
+    }
+  }
+  for (const match of TenderRadarService.getAggregatedMatches(radar)) {
+    if (match?.bid?.bidNumber && !seenBids.has(match.bid.bidNumber)) {
+      seenBids.add(match.bid.bidNumber);
+      candidates.push(match.bid);
+    }
+    if (candidates.length >= 12) break;
+  }
+
+  const offsets: Array<{ hoursBefore: number; tag: string }> = [
+    { hoursBefore: 24, tag: '24h' },
+    { hoursBefore: 3, tag: '3h' },
+  ];
+
+  for (const bid of candidates) {
+    const closeMs = bid.closingTimeUtc ? new Date(bid.closingTimeUtc).getTime() : NaN;
+    if (!Number.isFinite(closeMs) || closeMs <= nowMs + 5 * 60_000) continue;
+
+    for (const off of offsets) {
+      const triggerAtMs = closeMs - off.hoursBefore * 3600 * 1000;
+      if (triggerAtMs <= nowMs + 60_000) continue;
+      plans.push({
+        identifier: `gem-closing-${bid.bidNumber}-${off.tag}`,
+        bidNumber: bid.bidNumber,
+        triggerAtMs,
+        title: `Closing in ${off.hoursBefore}h · ${bid.bidNumber}`,
+        body: `"${cleanSnippet(bid.title, 76)}" (${cleanSnippet(bid.department, 46)}) closes in ${off.hoursBefore} hours. Tap to review terms or prepare documents.`,
+        bid,
+      });
+    }
+  }
+
+  return plans.sort((a, b) => a.triggerAtMs - b.triggerAtMs).slice(0, 16);
+}
+
 export class DailyTrackerNotificationService {
   private static prefs: DailyNotificationPrefs = {
     enabled: true,
     readIds: [],
     dismissedIds: [],
+    deliveredOsIds: [],
     lastBannerShownId: null,
   };
   private static hydrated = false;
@@ -243,6 +307,7 @@ export class DailyTrackerNotificationService {
       enabled: true,
       readIds: [],
       dismissedIds: [],
+      deliveredOsIds: [],
       lastBannerShownId: null,
     };
     this.hydrated = false;
@@ -283,6 +348,7 @@ export class DailyTrackerNotificationService {
       ...this.prefs,
       readIds: [...this.prefs.readIds],
       dismissedIds: [...this.prefs.dismissedIds],
+      deliveredOsIds: [...this.prefs.deliveredOsIds],
     };
     for (const listener of this.listeners) {
       try {
@@ -308,6 +374,9 @@ export class DailyTrackerNotificationService {
               : [],
             dismissedIds: Array.isArray(parsed.dismissedIds)
               ? parsed.dismissedIds.filter((x) => typeof x === 'string').slice(0, MAX_TRACKED_IDS)
+              : [],
+            deliveredOsIds: Array.isArray(parsed.deliveredOsIds)
+              ? parsed.deliveredOsIds.filter((x) => typeof x === 'string').slice(0, MAX_TRACKED_IDS)
               : [],
             lastBannerShownId:
               typeof parsed.lastBannerShownId === 'string' ? parsed.lastBannerShownId : null,
@@ -360,6 +429,18 @@ export class DailyTrackerNotificationService {
         ? this.prefs.readIds
         : [id, ...this.prefs.readIds].slice(0, MAX_TRACKED_IDS),
     };
+    this.emit();
+    await this.persist();
+  }
+
+  public static async markDeliveredToOs(ids: string[]): Promise<void> {
+    await this.hydrate();
+    if (ids.length === 0) return;
+    const merged = Array.from(new Set([...ids, ...this.prefs.deliveredOsIds])).slice(
+      0,
+      MAX_TRACKED_IDS
+    );
+    this.prefs = { ...this.prefs, deliveredOsIds: merged };
     this.emit();
     await this.persist();
   }

@@ -1,20 +1,19 @@
 /**
- * ChatGPT-Style Daily Tracker Notification UI
+ * Daily Tracker OS Notification Controls & Theme-Matched Alert Digest UI
  *
- * Clean, minimal, iOS/ChatGPT-inspired rich notification cards & floating
- * slide-down toast banner for My Daily Tender Radar:
- * - Left rounded app icon tile (official GeM mark)
- * - Right header: "GeM Daily Tracker" + subtle timestamp ("Just now", "2m ago")
- * - Bold conversational title + clean multi-line digest body
- * - Optional inline quick-track input bar ("Track another keyword…  Send")
- * - Zero infinite animation loops (1-shot spring slide-in/out only)
+ * - Real notifications are delivered OUTSIDE the app to Android & iOS system
+ *   Notification Center & Lock Screen via `NativeDailyNotifications` (works
+ *   even when the app is closed via OS Background Fetch + Scheduled Alarms).
+ * - Inside `My Daily Radar`, displays clean Light/Dark theme-matched OS alert
+ *   controls + latest notification preview matching the app's exact design system.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Animated,
+  Alert,
   Image,
   Keyboard,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -30,6 +29,10 @@ import {
   type DailyTrackerNotification,
 } from '../services/DailyTrackerNotificationService';
 import {
+  NativeDailyNotifications,
+  type OsNotificationPermissionState,
+} from '../services/NativeDailyNotifications';
+import {
   TenderRadarService,
   sanitizeRadarKeyword,
   type TenderRadarState,
@@ -41,7 +44,6 @@ const GEM_MARK_IMG = require('../assets/gem-mark.png');
 
 interface NotificationCardProps {
   notification: DailyTrackerNotification;
-  elevatedDark?: boolean;
   onOpenBid?: (bid: DeconstructedBidDoc) => void;
   onDismiss?: () => void;
   showQuickTrackBar?: boolean;
@@ -50,24 +52,13 @@ interface NotificationCardProps {
 
 export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
   notification,
-  elevatedDark = true,
   onOpenBid,
   onDismiss,
   showQuickTrackBar = false,
   onQuickTrackKeyword,
 }) => {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const [quickInput, setQuickInput] = useState('');
-
-  // Sleek ChatGPT-like dark obsidian card on floating toasts & dark mode;
-  // crisp high-contrast dark-slate card or clean elevated card inline
-  const useObsidian = elevatedDark || isDark;
-  const cardBg = useObsidian ? '#1C1D22' : colors.surface;
-  const cardBorder = useObsidian ? 'rgba(255,255,255,0.12)' : colors.borderSubtle;
-  const iconTileBg = useObsidian ? '#2A2C34' : colors.surfaceSubtle;
-  const primaryText = useObsidian ? '#F8FAFC' : colors.textPrimary;
-  const secondaryText = useObsidian ? '#D1D5DB' : colors.textSecondary;
-  const mutedText = useObsidian ? '#9CA3AF' : colors.textMuted;
 
   const handleTrackSubmit = () => {
     const clean = sanitizeRadarKeyword(quickInput);
@@ -90,24 +81,29 @@ export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
         style={({ pressed }) => [
           styles.notifCard,
           {
-            backgroundColor: cardBg,
-            borderColor: cardBorder,
-            opacity: pressed ? 0.92 : 1,
+            backgroundColor: colors.surfaceSubtle,
+            borderColor: colors.borderSubtle,
+            opacity: pressed ? 0.9 : 1,
           },
         ]}
         accessibilityLabel={`${notification.appLabel}: ${notification.title}`}
       >
-        <View style={[styles.appIconTile, { backgroundColor: iconTileBg }]}>
+        <View
+          style={[
+            styles.appIconTile,
+            { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+          ]}
+        >
           <Image source={GEM_MARK_IMG} style={styles.appIconImg} resizeMode="contain" />
         </View>
 
         <View style={styles.notifBodyCol}>
           <View style={styles.notifHeaderRow}>
-            <Text style={[styles.appLabelText, { color: primaryText }]} numberOfLines={1}>
+            <Text style={[styles.appLabelText, { color: colors.textPrimary }]} numberOfLines={1}>
               {notification.appLabel}
             </Text>
             <View style={styles.notifHeaderRight}>
-              <Text style={[styles.timeAgoText, { color: mutedText }]}>
+              <Text style={[styles.timeAgoText, { color: colors.textMuted }]}>
                 {notification.timeAgoLabel}
               </Text>
               {onDismiss ? (
@@ -118,30 +114,28 @@ export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
                   style={styles.dismissHit}
                   accessibilityLabel="Dismiss notification"
                 >
-                  <Text style={[styles.dismissText, { color: mutedText }]}>✕</Text>
+                  <Text style={[styles.dismissText, { color: colors.textMuted }]}>✕</Text>
                 </Pressable>
               ) : null}
             </View>
           </View>
 
-          <Text style={[styles.notifTitle, { color: primaryText }]} numberOfLines={2}>
+          <Text style={[styles.notifTitle, { color: colors.textPrimary }]} numberOfLines={2}>
             {notification.title}
           </Text>
 
-          <Text style={[styles.notifBody, { color: secondaryText }]} numberOfLines={4}>
+          <Text style={[styles.notifBody, { color: colors.textSecondary }]} numberOfLines={3}>
             {notification.body}
           </Text>
 
           {notification.bid ? (
             <View style={styles.notifFooterRow}>
-              <Text style={[styles.notifCtaLink, { color: useObsidian ? '#60A5FA' : colors.primary }]}>
-                Tap to inspect tender ›
+              <Text style={[styles.notifCtaLink, { color: colors.primary }]}>
+                Inspect tender ›
               </Text>
               {!notification.isRead ? (
-                <View style={[styles.unreadPill, { backgroundColor: useObsidian ? 'rgba(96,165,250,0.18)' : colors.primaryTint }]}>
-                  <Text style={[styles.unreadPillText, { color: useObsidian ? '#93C5FD' : colors.primary }]}>
-                    NEW
-                  </Text>
+                <View style={[styles.unreadPill, { backgroundColor: colors.primaryTint }]}>
+                  <Text style={[styles.unreadPillText, { color: colors.primary }]}>NEW</Text>
                 </View>
               ) : null}
             </View>
@@ -149,14 +143,14 @@ export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
         </View>
       </Pressable>
 
-      {/* Optional ChatGPT-style inline quick-reply bar to add a tracked keyword right from the alert */}
+      {/* Theme-matched inline quick-track bar */}
       {showQuickTrackBar && onQuickTrackKeyword ? (
         <View
           style={[
             styles.quickReplyBar,
             {
-              backgroundColor: useObsidian ? '#131418' : colors.surfaceSubtle,
-              borderColor: cardBorder,
+              backgroundColor: colors.surface,
+              borderColor: colors.borderSubtle,
             },
           ]}
         >
@@ -166,8 +160,8 @@ export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
             onSubmitEditing={handleTrackSubmit}
             returnKeyType="send"
             placeholder="Track another keyword (e.g. Solar, UPS)…"
-            placeholderTextColor={mutedText}
-            style={[styles.quickReplyInput, { color: primaryText }]}
+            placeholderTextColor={colors.textMuted}
+            style={[styles.quickReplyInput, { color: colors.textPrimary }]}
           />
           <Pressable
             onPress={handleTrackSubmit}
@@ -179,139 +173,10 @@ export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
               { opacity: !quickInput.trim() ? 0.4 : pressed ? 0.7 : 1 },
             ]}
           >
-            <Text style={[styles.quickReplySendText, { color: useObsidian ? '#3B82F6' : colors.primary }]}>
-              Track
-            </Text>
+            <Text style={[styles.quickReplySendText, { color: colors.primary }]}>Track</Text>
           </Pressable>
         </View>
       ) : null}
-    </View>
-  );
-};
-
-interface DailyTrackerToastBannerProps {
-  onOpenBid: (bid: DeconstructedBidDoc) => void;
-}
-
-/**
- * Floating top slide-down ChatGPT-style notification toast mounted in App.tsx.
- * Fires once per unseen high-priority Daily Tracker alert (or on user preview),
- * auto-dismisses cleanly, and keeps the UI thread 100% idle at rest.
- */
-export const DailyTrackerToastBanner: React.FC<DailyTrackerToastBannerProps> = ({
-  onOpenBid,
-}) => {
-  const [activeNotif, setActiveNotif] = useState<DailyTrackerNotification | null>(null);
-  const translateY = useRef(new Animated.Value(-180)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const hideBanner = useCallback(() => {
-    if (autoHideTimerRef.current) {
-      clearTimeout(autoHideTimerRef.current);
-      autoHideTimerRef.current = null;
-    }
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: -180,
-        duration: 210,
-        useNativeDriver: true,
-      }),
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start(() => setActiveNotif(null));
-  }, [translateY, opacity]);
-
-  const showBanner = useCallback(
-    (notif: DailyTrackerNotification) => {
-      if (autoHideTimerRef.current) {
-        clearTimeout(autoHideTimerRef.current);
-      }
-      setActiveNotif(notif);
-      translateY.setValue(-160);
-      opacity.setValue(0);
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: 0,
-          friction: 7,
-          tension: 120,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-      ]).start();
-
-      autoHideTimerRef.current = setTimeout(() => {
-        hideBanner();
-      }, 7500);
-    },
-    [translateY, opacity, hideBanner]
-  );
-
-  useEffect(() => {
-    let mounted = true;
-    void DailyTrackerNotificationService.hydrate();
-
-    const maybeTriggerToast = (radar: TenderRadarState, prefs: DailyNotificationPrefs) => {
-      if (!mounted || !prefs.enabled) return;
-      const list = buildDailyTrackerNotifications(radar, prefs);
-      // Only auto-toast high-priority unread notifications (New Matches, Closing Soon, Corrigenda)
-      const candidate = list.find(
-        (n) => !n.isRead && n.priority >= 85 && n.id !== prefs.lastBannerShownId
-      );
-      if (candidate) {
-        void DailyTrackerNotificationService.markBannerShown(candidate.id);
-        showBanner(candidate);
-      }
-    };
-
-    const unsubRadar = TenderRadarService.subscribe((nextRadar) => {
-      maybeTriggerToast(nextRadar, DailyTrackerNotificationService.getPrefs());
-    });
-    const unsubPreview = DailyTrackerNotificationService.subscribePreview((previewNotif) => {
-      if (mounted) showBanner(previewNotif);
-    });
-
-    return () => {
-      mounted = false;
-      unsubRadar();
-      unsubPreview();
-      if (autoHideTimerRef.current) clearTimeout(autoHideTimerRef.current);
-    };
-  }, [showBanner]);
-
-  if (!activeNotif) return null;
-
-  return (
-    <View pointerEvents="box-none" style={styles.toastOverlay}>
-      <Animated.View
-        style={[
-          styles.toastWrap,
-          {
-            opacity,
-            transform: [{ translateY }],
-          },
-        ]}
-      >
-        <ChatGptNotificationCard
-          notification={activeNotif}
-          elevatedDark={true}
-          onOpenBid={(bid) => {
-            hideBanner();
-            onOpenBid(bid);
-          }}
-          onDismiss={() => {
-            void DailyTrackerNotificationService.dismiss(activeNotif.id);
-            hideBanner();
-          }}
-        />
-      </Animated.View>
     </View>
   );
 };
@@ -322,7 +187,7 @@ interface DailyTrackerNotificationFeedProps {
 }
 
 /**
- * Embedded ChatGPT-style Daily Tracker Notifications section inside My Daily Radar.
+ * Embedded OS Notification Center Settings + Theme-Matched Latest Digest inside My Daily Radar.
  */
 export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeedProps> = ({
   radar,
@@ -332,10 +197,13 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
   const [prefs, setPrefs] = useState<DailyNotificationPrefs>(() =>
     DailyTrackerNotificationService.getPrefs()
   );
+  const [permStatus, setPermStatus] = useState<OsNotificationPermissionState>('undetermined');
+  const [testSentBanner, setTestSentBanner] = useState<boolean>(false);
   const [expanded, setExpanded] = useState<boolean>(false);
 
   useEffect(() => {
     void DailyTrackerNotificationService.hydrate().then(setPrefs);
+    void NativeDailyNotifications.getPermissionStatus().then(setPermStatus);
     return DailyTrackerNotificationService.subscribe(setPrefs);
   }, []);
 
@@ -344,10 +212,49 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
     [radar, prefs]
   );
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.isRead).length,
-    [notifications]
-  );
+  const topNotification = notifications[0];
+  const isOsActive = prefs.enabled && permStatus === 'granted';
+
+  const handleToggleOsAlerts = useCallback(async () => {
+    if (!prefs.enabled || permStatus !== 'granted') {
+      const grantedStatus = await NativeDailyNotifications.requestPermission();
+      setPermStatus(grantedStatus);
+      if (grantedStatus !== 'granted') {
+        Alert.alert(
+          'Notification Permission Needed',
+          'Enable notifications in your phone Settings so GeM Daily Tracker can alert you in Notification Center even when the app is closed.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => void Linking.openSettings().catch(() => undefined) },
+          ]
+        );
+        return;
+      }
+      await DailyTrackerNotificationService.setEnabled(true);
+      await NativeDailyNotifications.registerBackgroundSync();
+      await NativeDailyNotifications.syncScheduledAlarms(radar);
+    } else {
+      await DailyTrackerNotificationService.setEnabled(false);
+    }
+  }, [prefs.enabled, permStatus, radar]);
+
+  const handleSendTestOsAlert = useCallback(async () => {
+    const res = await NativeDailyNotifications.sendTestOsNotification(topNotification);
+    setPermStatus(res.status);
+    if (!res.ok) {
+      Alert.alert(
+        'Enable Phone Notifications',
+        'Please allow notifications in Settings to receive alerts in your phone Notification Center.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Settings', onPress: () => void Linking.openSettings().catch(() => undefined) },
+        ]
+      );
+      return;
+    }
+    setTestSentBanner(true);
+    setTimeout(() => setTestSentBanner(false), 4000);
+  }, [topNotification]);
 
   const handleQuickTrack = useCallback(
     (keyword: string) => {
@@ -357,62 +264,51 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
     [radar.config.keywords]
   );
 
-  const topNotification = notifications[0];
-
   return (
     <View style={styles.feedWrap}>
-      {/* Compact Alerts Control Row */}
+      {/* Phone Notification Center Status & Controls */}
       <View style={styles.feedHeaderRow}>
         <Pressable
           unstable_pressDelay={0}
-          onPress={() => void DailyTrackerNotificationService.setEnabled(!prefs.enabled)}
+          onPress={() => void handleToggleOsAlerts()}
           hitSlop={6}
           style={[
             styles.alertTogglePill,
             {
-              backgroundColor: prefs.enabled ? colors.primaryTint : colors.surfaceSubtle,
-              borderColor: prefs.enabled ? colors.primary : colors.borderSubtle,
+              backgroundColor: isOsActive ? colors.successTint : colors.primaryTint,
+              borderColor: isOsActive ? colors.success : colors.primary,
             },
           ]}
         >
           <AppIcon
             name="bell"
-            color={prefs.enabled ? colors.primary : colors.textMuted}
+            color={isOsActive ? colors.success : colors.primary}
             size={13}
           />
           <Text
             style={[
               styles.alertToggleText,
-              { color: prefs.enabled ? colors.primary : colors.textSecondary },
+              { color: isOsActive ? colors.success : colors.primary },
             ]}
           >
-            {prefs.enabled ? 'Alerts On' : 'Alerts Paused'}
+            {isOsActive ? 'Phone Alerts On' : 'Enable Phone Alerts'}
           </Text>
-          {prefs.enabled && unreadCount > 0 ? (
-            <View style={[styles.countDot, { backgroundColor: colors.primary }]}>
-              <Text style={[styles.countDotText, { color: colors.textInverse }]}>
-                {unreadCount}
-              </Text>
-            </View>
-          ) : null}
         </Pressable>
 
         <View style={styles.feedHeaderActions}>
-          {topNotification && prefs.enabled ? (
-            <Pressable
-              unstable_pressDelay={0}
-              onPress={() => DailyTrackerNotificationService.triggerBannerPreview(topNotification)}
-              hitSlop={6}
-              style={[
-                styles.miniGhostBtn,
-                { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle },
-              ]}
-            >
-              <Text style={[styles.miniGhostText, { color: colors.textPrimary }]}>
-                Preview
-              </Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            unstable_pressDelay={0}
+            onPress={() => void handleSendTestOsAlert()}
+            hitSlop={6}
+            style={[
+              styles.miniGhostBtn,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle },
+            ]}
+          >
+            <Text style={[styles.miniGhostText, { color: colors.textPrimary }]}>
+              {testSentBanner ? 'Sent to Shade ✓' : 'Test Alert'}
+            </Text>
+          </Pressable>
           {notifications.length > 1 ? (
             <Pressable
               unstable_pressDelay={0}
@@ -424,21 +320,26 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
               ]}
             >
               <Text style={[styles.miniGhostText, { color: colors.primary }]}>
-                {expanded ? 'Show less' : `All (${notifications.length})`}
+                {expanded ? 'Less' : `All (${notifications.length})`}
               </Text>
             </Pressable>
           ) : null}
         </View>
       </View>
 
-      {/* Clean ChatGPT-style Notification Card(s) */}
+      <Text style={[styles.osStatusCaption, { color: colors.textMuted }]}>
+        {isOsActive
+          ? 'Sends alerts to Notification Center & Lock Screen even when closed (new matches, 24h/3h closing reminders & 9 AM daily check).'
+          : 'Tap Enable Phone Alerts to get lock-screen & Notification Center alerts even when the app is not running.'}
+      </Text>
+
+      {/* Theme-Matched Latest Alert Card(s) */}
       {prefs.enabled && notifications.length > 0 ? (
         <View style={styles.feedCardsList}>
           {(expanded ? notifications.slice(0, 4) : notifications.slice(0, 1)).map((notif, idx) => (
             <ChatGptNotificationCard
               key={notif.id}
               notification={notif}
-              elevatedDark={true}
               onOpenBid={onSelectBid}
               onDismiss={() => void DailyTrackerNotificationService.dismiss(notif.id)}
               showQuickTrackBar={idx === 0 && radar.config.keywords.length < 6}
@@ -452,21 +353,6 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
 };
 
 const styles = StyleSheet.create({
-  toastOverlay: {
-    position: 'absolute',
-    top: 10,
-    left: 12,
-    right: 12,
-    zIndex: 95,
-  },
-  toastWrap: {
-    width: '100%',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.28,
-    shadowRadius: 18,
-    elevation: 10,
-  },
   cardOuter: {
     width: '100%',
     gap: 6,
@@ -474,16 +360,17 @@ const styles = StyleSheet.create({
   notifCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    gap: 11,
   },
   appIconTile: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -504,7 +391,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   appLabelText: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '700',
     letterSpacing: -0.1,
     flexShrink: 1,
@@ -515,33 +402,33 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timeAgoText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '500',
   },
   dismissHit: {
     paddingHorizontal: 2,
   },
   dismissText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
   },
   notifTitle: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '700',
-    lineHeight: 19.5,
+    lineHeight: 19,
     letterSpacing: -0.2,
     marginBottom: 3,
   },
   notifBody: {
-    fontSize: 13.5,
-    lineHeight: 19,
+    fontSize: 13,
+    lineHeight: 18.5,
     fontWeight: '400',
   },
   notifFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
+    marginTop: 7,
   },
   notifCtaLink: {
     fontSize: 12.5,
@@ -560,24 +447,24 @@ const styles = StyleSheet.create({
   quickReplyBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingLeft: 14,
-    paddingRight: 10,
-    minHeight: 42,
+    paddingLeft: 12,
+    paddingRight: 8,
+    minHeight: 40,
     gap: 8,
   },
   quickReplyInput: {
     flex: 1,
-    fontSize: 13.5,
-    paddingVertical: 8,
+    fontSize: 13,
+    paddingVertical: 7,
   },
   quickReplySendBtn: {
     paddingHorizontal: 8,
     paddingVertical: 6,
   },
   quickReplySendText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   feedWrap: {
@@ -588,7 +475,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    marginBottom: 8,
+    marginBottom: 5,
   },
   alertTogglePill: {
     flexDirection: 'row',
@@ -603,18 +490,6 @@ const styles = StyleSheet.create({
   alertToggleText: {
     fontSize: 12,
     fontWeight: '700',
-  },
-  countDot: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 5,
-  },
-  countDotText: {
-    fontSize: 10.5,
-    fontWeight: '800',
   },
   feedHeaderActions: {
     flexDirection: 'row',
@@ -632,6 +507,11 @@ const styles = StyleSheet.create({
   miniGhostText: {
     fontSize: 11.5,
     fontWeight: '700',
+  },
+  osStatusCaption: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginBottom: 8,
   },
   feedCardsList: {
     gap: 8,

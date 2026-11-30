@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DailyTrackerNotificationService,
   buildDailyTrackerNotifications,
+  buildScheduledClosingAlerts,
   formatNotificationTimeAgo,
 } from '../services/DailyTrackerNotificationService.ts';
 import type { TenderRadarState } from '../services/TenderRadarService.ts';
@@ -99,5 +100,37 @@ describe('DailyTrackerNotificationService - ChatGPT-style Daily Radar Alerts', (
     await DailyTrackerNotificationService.dismiss('notif-1');
     assert.ok(DailyTrackerNotificationService.getPrefs().dismissedIds.includes('notif-1'));
     assert.ok(DailyTrackerNotificationService.getPrefs().readIds.includes('notif-1'));
+
+    await DailyTrackerNotificationService.markDeliveredToOs(['os-1', 'os-2']);
+    assert.deepEqual(DailyTrackerNotificationService.getPrefs().deliveredOsIds, ['os-1', 'os-2']);
+  });
+
+  it('schedules 24h and 3h OS closing alarms only for future deadlines', () => {
+    const now = Date.now();
+    const soonBid = makeBid('GEM/2026/B/9300001', 'UPS 5kVA Online', 30); // Both 24h & 3h alarms in future
+    const verySoonBid = makeBid('GEM/2026/B/9300002', 'CCTV Dome', 10);   // Only 3h alarm in future
+    const expiredBid = makeBid('GEM/2026/B/9300003', 'Old Tender', -2);   // No alarms
+
+    const radarState: TenderRadarState = {
+      hydrated: true,
+      config: { keywords: ['UPS'], vehicleFilter: 'all', highValueOnly: false },
+      watched: [
+        { bid: soonBid, savedAtUtc: new Date(now).toISOString() },
+        { bid: verySoonBid, savedAtUtc: new Date(now).toISOString() },
+        { bid: expiredBid, savedAtUtc: new Date(now).toISOString() },
+      ],
+      seenBidNumbers: [],
+      byKeyword: {},
+      lastRefreshedAt: now,
+      isRefreshing: false,
+      refreshedKeywordsCount: 1,
+    };
+
+    const alarms = buildScheduledClosingAlerts(radarState, now);
+    assert.equal(alarms.length, 3);
+    assert.equal(alarms[0].identifier, 'gem-closing-GEM/2026/B/9300001-24h');
+    assert.equal(alarms[1].identifier, 'gem-closing-GEM/2026/B/9300002-3h');
+    assert.equal(alarms[2].identifier, 'gem-closing-GEM/2026/B/9300001-3h');
+    assert.ok(alarms.every((a) => a.triggerAtMs > now));
   });
 });
