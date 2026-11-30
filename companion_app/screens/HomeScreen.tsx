@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { useTheme, DESIGN_TOKENS } from '../theme/ThemeContext';
 import { AppIcon } from '../components/AppIcons';
+import { DailyTrackerNotificationFeed } from '../components/DailyTrackerNotificationUI';
 import {
   SearchField,
   CompactChip,
@@ -675,6 +676,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </Pressable>
               </View>
             </View>
+
+            {/* ChatGPT-style Daily Tracker Notifications Feed + Quick Keyword Bar */}
+            <DailyTrackerNotificationFeed radar={radar} onSelectBid={handleOpenRadarBid} />
 
             {/* Saved Keyword Filter Pills with Consistent Verified Match Counts */}
             <ScrollView

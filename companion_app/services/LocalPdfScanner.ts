@@ -814,26 +814,41 @@ export class LocalPdfScanner {
     };
   }
 
+  private static readonly MAX_CACHED_SCANS = 25;
+  private static memoryScanCache: Record<string, LocalPdfScanResult> | null = null;
+
+  private static async loadScanCacheMap(): Promise<Record<string, LocalPdfScanResult>> {
+    if (this.memoryScanCache) return this.memoryScanCache;
+    const storage = await this.getStorage();
+    if (!storage) {
+      this.memoryScanCache = {};
+      return this.memoryScanCache;
+    }
+    try {
+      const raw = await storage.getItem(SCAN_CACHE_KEY);
+      if (!raw) {
+        this.memoryScanCache = {};
+        return this.memoryScanCache;
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      this.memoryScanCache =
+        parsed && typeof parsed === 'object' ? (parsed as Record<string, LocalPdfScanResult>) : {};
+      return this.memoryScanCache;
+    } catch {
+      this.memoryScanCache = {};
+      return this.memoryScanCache;
+    }
+  }
+
   public static async getCachedScan(
     bidNumber: string,
     documentUrl: string
   ): Promise<LocalPdfScanResult | null> {
-    const storage = await this.getStorage();
-    if (!storage) return null;
-
-    try {
-      const raw = await storage.getItem(SCAN_CACHE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as unknown;
-      if (!parsed || typeof parsed !== 'object') return null;
-      const cached = (parsed as Record<string, unknown>)[bidNumber];
-      if (!cached || typeof cached !== 'object') return null;
-      const candidate = cached as Partial<LocalPdfScanResult>;
-      if (candidate.documentUrl !== documentUrl || candidate.bidNumber !== bidNumber) return null;
-      return candidate as LocalPdfScanResult;
-    } catch {
-      return null;
-    }
+    const cacheMap = await this.loadScanCacheMap();
+    const cached = cacheMap[bidNumber];
+    if (!cached || typeof cached !== 'object') return null;
+    if (cached.documentUrl !== documentUrl || cached.bidNumber !== bidNumber) return null;
+    return cached;
   }
 
   /**
@@ -1063,14 +1078,27 @@ export class LocalPdfScanner {
   }
 
   private static async saveScan(result: LocalPdfScanResult): Promise<void> {
+    const cache = await this.loadScanCacheMap();
+    cache[result.bidNumber] = result;
+
+    // Keep persisted scan cache bounded (LRU by scannedAtUtc) so AsyncStorage never bloats to MBs
+    const keys = Object.keys(cache);
+    if (keys.length > this.MAX_CACHED_SCANS) {
+      keys
+        .sort((a, b) => {
+          const ta = cache[a]?.scannedAtUtc ? Date.parse(cache[a].scannedAtUtc) : 0;
+          const tb = cache[b]?.scannedAtUtc ? Date.parse(cache[b].scannedAtUtc) : 0;
+          return tb - ta;
+        })
+        .slice(this.MAX_CACHED_SCANS)
+        .forEach((staleKey) => {
+          delete cache[staleKey];
+        });
+    }
+
     const storage = await this.getStorage();
     if (!storage) return;
-
     try {
-      const raw = await storage.getItem(SCAN_CACHE_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      const cache = parsed && typeof parsed === 'object' ? (parsed as Record<string, LocalPdfScanResult>) : {};
-      cache[result.bidNumber] = result;
       await storage.setItem(SCAN_CACHE_KEY, JSON.stringify(cache));
     } catch {
       // Scanning still succeeds for the current session when the metadata cache is unavailable.

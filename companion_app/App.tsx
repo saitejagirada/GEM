@@ -25,6 +25,7 @@ import {
 } from 'react-native';
 import { ThemeProvider, useTheme, DESIGN_TOKENS } from './theme/ThemeContext';
 import { AnimatedProfileIcon, AppIcon, type AppIconName } from './components/AppIcons';
+import { DailyTrackerToastBanner } from './components/DailyTrackerNotificationUI';
 import { HomeScreen, type HomeNavigateParams } from './screens/HomeScreen';
 import { MarketplaceScreen } from './screens/MarketplaceScreen';
 import { BidsHubScreen } from './screens/BidsHubScreen';
@@ -83,8 +84,20 @@ const MainAppContent: React.FC = () => {
   const splashOpacity = useRef(new Animated.Value(1)).current;
 
   const [activeTab, setActiveTab] = useState<MainTab>('HOME');
+  const [visitedTabs, setVisitedTabs] = useState<Record<MainTab, boolean>>({
+    HOME: true,
+    SEARCH: false,
+    BIDS: false,
+    AUCTIONS: false,
+    MORE: false,
+  });
   const [accountTapCount, setAccountTapCount] = useState<number>(0);
   const [subScreen, setSubScreen] = useState<SubScreen>('NONE');
+
+  // Lazy keep-alive: mark each main tab visited the first time it opens so future switches are 0ms
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+  }, [activeTab]);
   const [bids, setBids] = useState<DeconstructedBidDoc[]>([]);
   const [totalPortalBids, setTotalPortalBids] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(true);
@@ -495,58 +508,90 @@ const MainAppContent: React.FC = () => {
         )}
         {subScreen === 'HELP' && <HelpScreen onBack={() => setSubScreen('NONE')} />}
 
-        {subScreen === 'NONE' && (
-          <>
-            {activeTab === 'HOME' && (
-              <HomeScreen
-                bids={bids}
-                totalPortalBids={totalPortalBids}
-                onNavigateTab={handleHomeNavigate}
-                onSelectBid={(bid) => setSelectedBid(bid)}
-                onOpenMyWork={() => setSubScreen('PORTFOLIO')}
-                onOpenOfficialPortal={() => setSubScreen('PORTAL')}
-              />
-            )}
-            {activeTab === 'SEARCH' && (
-              <MarketplaceScreen
-                initialCategory={marketNavCategory}
-                initialQuery={marketNavQuery}
-                initialTypeTab={marketNavTypeTab}
-                navTrigger={marketNavTrigger}
-                onPrepareDocuments={openPreparation}
-              />
-            )}
-            {activeTab === 'BIDS' && (
-              <BidsHubScreen
-                bids={bids}
-                initialSearch={bidsNavSearch}
-                initialRailwaysOnly={bidsNavRailwaysOnly}
-                navTrigger={bidsNavTrigger}
-                onSyncLive={loadData}
-                isSyncing={isSyncing}
-                onInspectBid={(bid) => setSelectedBid(bid)}
-                onPrepareDocuments={openPreparation}
-              />
-            )}
-            {activeTab === 'AUCTIONS' && (
-              <AuctionsHubScreen onPrepareDocuments={openPreparation} />
-            )}
-            {activeTab === 'MORE' && (
-              <MoreProfileScreen
-                onNavigateTab={handleHomeNavigate}
-                onOpenPortfolio={() => {
-                  setWorkInitialSection('DOCUMENTS');
-                  setSubScreen('PORTFOLIO');
-                }}
-                onOpenCompanyLocker={() => {
-                  setWorkInitialSection('LOCKER');
-                  setSubScreen('PORTFOLIO');
-                }}
-                onOpenBookmarks={() => setSubScreen('BOOKMARKS')}
-                onOpenOfficialPortal={() => setSubScreen('PORTAL')}
-              />
-            )}
-          </>
+        {/* Lazy Keep-Alive Main Tabs: instant switching + preserved scroll & loaded lists */}
+        {visitedTabs.HOME && (
+          <View
+            style={[
+              styles.tabPane,
+              { display: subScreen === 'NONE' && activeTab === 'HOME' ? 'flex' : 'none' },
+            ]}
+          >
+            <HomeScreen
+              bids={bids}
+              totalPortalBids={totalPortalBids}
+              onNavigateTab={handleHomeNavigate}
+              onSelectBid={(bid) => setSelectedBid(bid)}
+              onOpenMyWork={() => setSubScreen('PORTFOLIO')}
+              onOpenOfficialPortal={() => setSubScreen('PORTAL')}
+            />
+          </View>
+        )}
+        {visitedTabs.SEARCH && (
+          <View
+            style={[
+              styles.tabPane,
+              { display: subScreen === 'NONE' && activeTab === 'SEARCH' ? 'flex' : 'none' },
+            ]}
+          >
+            <MarketplaceScreen
+              initialCategory={marketNavCategory}
+              initialQuery={marketNavQuery}
+              initialTypeTab={marketNavTypeTab}
+              navTrigger={marketNavTrigger}
+              onPrepareDocuments={openPreparation}
+            />
+          </View>
+        )}
+        {visitedTabs.BIDS && (
+          <View
+            style={[
+              styles.tabPane,
+              { display: subScreen === 'NONE' && activeTab === 'BIDS' ? 'flex' : 'none' },
+            ]}
+          >
+            <BidsHubScreen
+              bids={bids}
+              initialSearch={bidsNavSearch}
+              initialRailwaysOnly={bidsNavRailwaysOnly}
+              navTrigger={bidsNavTrigger}
+              onSyncLive={loadData}
+              isSyncing={isSyncing}
+              onInspectBid={(bid) => setSelectedBid(bid)}
+              onPrepareDocuments={openPreparation}
+            />
+          </View>
+        )}
+        {visitedTabs.AUCTIONS && (
+          <View
+            style={[
+              styles.tabPane,
+              { display: subScreen === 'NONE' && activeTab === 'AUCTIONS' ? 'flex' : 'none' },
+            ]}
+          >
+            <AuctionsHubScreen onPrepareDocuments={openPreparation} />
+          </View>
+        )}
+        {visitedTabs.MORE && (
+          <View
+            style={[
+              styles.tabPane,
+              { display: subScreen === 'NONE' && activeTab === 'MORE' ? 'flex' : 'none' },
+            ]}
+          >
+            <MoreProfileScreen
+              onNavigateTab={handleHomeNavigate}
+              onOpenPortfolio={() => {
+                setWorkInitialSection('DOCUMENTS');
+                setSubScreen('PORTFOLIO');
+              }}
+              onOpenCompanyLocker={() => {
+                setWorkInitialSection('LOCKER');
+                setSubScreen('PORTFOLIO');
+              }}
+              onOpenBookmarks={() => setSubScreen('BOOKMARKS')}
+              onOpenOfficialPortal={() => setSubScreen('PORTAL')}
+            />
+          </View>
         )}
       </View>
 
@@ -695,6 +740,9 @@ const MainAppContent: React.FC = () => {
         />
       )}
 
+      {/* Floating ChatGPT-style Daily Tracker Notification Toast */}
+      <DailyTrackerToastBanner onOpenBid={(bid) => setSelectedBid(bid)} />
+
       {/* Branded GeM Startup Launch Overlay (Zero blank screen on app start) */}
       {showSplash && (
         <Animated.View
@@ -810,6 +858,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   screenBody: {
+    flex: 1,
+  },
+  tabPane: {
     flex: 1,
   },
   subHeaderBar: {

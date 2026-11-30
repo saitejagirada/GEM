@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  InteractionManager,
   Linking,
   Modal,
   NativeModules,
@@ -195,52 +196,59 @@ export const BidInspectorScreen: React.FC<BidInspectorScreenProps> = ({
     if (!bid || !visible) return;
 
     let cancelled = false;
-    WorkspaceStorage.loadChecklistTicks(bid.bidNumber)
-      .then((savedTicks) => {
-        if (!cancelled) setCheckedDocs(savedTicks);
-      })
-      .catch(() => undefined);
     setIsScanningPdf(true);
-    LocalPdfScanner.scanBidDocuments(bid)
-      .then((result) => {
-        if (!cancelled) setPdfScan(result);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setIsScanningPdf(false);
-      });
 
-    const primaryProbeId = bid.b_id;
-    const parentProbeId =
-      bid.parentBidId && bid.parentBidId !== bid.b_id ? bid.parentBidId : undefined;
-    const probeIds = [primaryProbeId, parentProbeId].filter((id): id is string => Boolean(id));
-    if (probeIds.length > 0) {
-      Promise.all(
-        probeIds.map((id) =>
-          GeMLiveSyncService.fetchBidOtherDetails(id)
-            .then((details) => ({ id, details }))
-            .catch(() => ({ id, details: null }))
-        )
-      )
-        .then((results) => {
-          if (cancelled) return;
-          const corrHit = results.find((r) => r.details?.hasCorrigendum);
-          const repHit = results.find((r) => r.details?.hasRepresentation);
-          if (corrHit || repHit) {
-            setCorrigendumBidId(corrHit?.id);
-            setRepresentationBidId(repHit?.id);
-            setOtherDetails({
-              hasCorrigendum: Boolean(corrHit),
-              hasRepresentation: Boolean(repHit),
-              checkedAt: (corrHit?.details || repHit?.details)!.checkedAt,
-            });
-          }
+    // Let the modal slide/open on frame 1 before starting PDF parsing & network probes
+    const interactionTask = InteractionManager.runAfterInteractions(() => {
+      if (cancelled) return;
+      WorkspaceStorage.loadChecklistTicks(bid.bidNumber)
+        .then((savedTicks) => {
+          if (!cancelled) setCheckedDocs(savedTicks);
         })
         .catch(() => undefined);
-    }
+
+      LocalPdfScanner.scanBidDocuments(bid)
+        .then((result) => {
+          if (!cancelled) setPdfScan(result);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!cancelled) setIsScanningPdf(false);
+        });
+
+      const primaryProbeId = bid.b_id;
+      const parentProbeId =
+        bid.parentBidId && bid.parentBidId !== bid.b_id ? bid.parentBidId : undefined;
+      const probeIds = [primaryProbeId, parentProbeId].filter((id): id is string => Boolean(id));
+      if (probeIds.length > 0) {
+        Promise.all(
+          probeIds.map((id) =>
+            GeMLiveSyncService.fetchBidOtherDetails(id)
+              .then((details) => ({ id, details }))
+              .catch(() => ({ id, details: null }))
+          )
+        )
+          .then((results) => {
+            if (cancelled) return;
+            const corrHit = results.find((r) => r.details?.hasCorrigendum);
+            const repHit = results.find((r) => r.details?.hasRepresentation);
+            if (corrHit || repHit) {
+              setCorrigendumBidId(corrHit?.id);
+              setRepresentationBidId(repHit?.id);
+              setOtherDetails({
+                hasCorrigendum: Boolean(corrHit),
+                hasRepresentation: Boolean(repHit),
+                checkedAt: (corrHit?.details || repHit?.details)!.checkedAt,
+              });
+            }
+          })
+          .catch(() => undefined);
+      }
+    });
 
     return () => {
       cancelled = true;
+      interactionTask.cancel();
     };
   }, [bid?.bidNumber, bid?.docUrl, bid?.b_id, bid?.parentBidId, visible]);
 

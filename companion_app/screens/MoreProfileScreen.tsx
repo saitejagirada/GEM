@@ -8,7 +8,7 @@
  * - Inline interactive Theme (Light / Dark) & Text Size (Small / Medium / Large) controls
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -111,7 +111,10 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = ({
     };
   }, []);
 
-  const bookmarkReview = buildSavedBookmarksReview(radarState.watched);
+  const bookmarkReview = useMemo(
+    () => buildSavedBookmarksReview(radarState.watched),
+    [radarState.watched]
+  );
 
   const openPortal = () => {
     if (onOpenOfficialPortal) onOpenOfficialPortal();
@@ -266,6 +269,7 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = ({
         {rows.map((row, idx) => (
           <Pressable
             key={row.id}
+            unstable_pressDelay={0}
             style={({ pressed }) => [
               styles.menuItem,
               idx > 0 && {

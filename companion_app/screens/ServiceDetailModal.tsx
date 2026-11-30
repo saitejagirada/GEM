@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  InteractionManager,
   Keyboard,
   Linking,
   Modal,
@@ -142,49 +143,54 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
         if (!cancelled) setIsLoadingDetail(false);
       });
 
+    let interactionHandle: { cancel: () => void } | null = null;
     if (!hasMemComplete) {
-      (async () => {
-        // Hydrate persisted on-device cache first — 0 network calls when complete cache exists!
-        const diskCached = await GeMServicesClient.loadCachedServiceSellers(service.gemServiceId);
+      // Wait for modal slide animation before reading/parsing large disk cache JSON
+      interactionHandle = InteractionManager.runAfterInteractions(() => {
         if (cancelled || activeFetchRunRef.current !== runId) return;
+        (async () => {
+          // Hydrate persisted on-device cache first — 0 network calls when complete cache exists!
+          const diskCached = await GeMServicesClient.loadCachedServiceSellers(service.gemServiceId);
+          if (cancelled || activeFetchRunRef.current !== runId) return;
 
-        if (diskCached && diskCached.sellers.length > 0) {
-          setSellers(diskCached.sellers);
-          setSellersTotal(diskCached.total);
-          setSellersCachedAtUtc(diskCached.cachedAtUtc);
-          setIsLoadingSellers(false);
-          if (diskCached.isComplete) {
-            setSellersServedFromCache(true);
-            setIsSyncingAllSellers(false);
-            return;
-          }
-        }
-
-        // Only fetch live when no complete on-device cache exists yet
-        setIsSyncingAllSellers(true);
-        const result = await GeMServicesClient.fetchAllServiceSellers(service.gemServiceId, {
-          isCancelled: () => cancelled || activeFetchRunRef.current !== runId,
-          onProgress: (nextSellers, total, isComplete, cachedAt) => {
-            if (cancelled || activeFetchRunRef.current !== runId) return;
-            setSellers(nextSellers);
-            setSellersTotal(total);
-            if (cachedAt) setSellersCachedAtUtc(cachedAt);
+          if (diskCached && diskCached.sellers.length > 0) {
+            setSellers(diskCached.sellers);
+            setSellersTotal(diskCached.total);
+            setSellersCachedAtUtc(diskCached.cachedAtUtc);
             setIsLoadingSellers(false);
-            setIsSyncingAllSellers(!isComplete);
-          },
+            if (diskCached.isComplete) {
+              setSellersServedFromCache(true);
+              setIsSyncingAllSellers(false);
+              return;
+            }
+          }
+
+          // Only fetch live when no complete on-device cache exists yet
+          setIsSyncingAllSellers(true);
+          const result = await GeMServicesClient.fetchAllServiceSellers(service.gemServiceId, {
+            isCancelled: () => cancelled || activeFetchRunRef.current !== runId,
+            onProgress: (nextSellers, total, isComplete, cachedAt) => {
+              if (cancelled || activeFetchRunRef.current !== runId) return;
+              setSellers(nextSellers);
+              setSellersTotal(total);
+              if (cachedAt) setSellersCachedAtUtc(cachedAt);
+              setIsLoadingSellers(false);
+              setIsSyncingAllSellers(!isComplete);
+            },
+          });
+          if (!cancelled && activeFetchRunRef.current === runId) {
+            setSellersCachedAtUtc(result.cachedAtUtc);
+            setSellersServedFromCache(false);
+            setHasRefetchedLiveThisSession(true);
+            setIsLoadingSellers(false);
+            setIsSyncingAllSellers(false);
+          }
+        })().catch(() => {
+          if (!cancelled && activeFetchRunRef.current === runId) {
+            setIsLoadingSellers(false);
+            setIsSyncingAllSellers(false);
+          }
         });
-        if (!cancelled && activeFetchRunRef.current === runId) {
-          setSellersCachedAtUtc(result.cachedAtUtc);
-          setSellersServedFromCache(false);
-          setHasRefetchedLiveThisSession(true);
-          setIsLoadingSellers(false);
-          setIsSyncingAllSellers(false);
-        }
-      })().catch(() => {
-        if (!cancelled && activeFetchRunRef.current === runId) {
-          setIsLoadingSellers(false);
-          setIsSyncingAllSellers(false);
-        }
       });
     }
 
@@ -233,6 +239,7 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
 
     return () => {
       cancelled = true;
+      interactionHandle?.cancel();
     };
   }, [service, visible]);
 

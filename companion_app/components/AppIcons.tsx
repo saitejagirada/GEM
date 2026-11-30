@@ -830,8 +830,8 @@ interface AnimatedProfileIconProps {
 /**
  * Animated User Account person logo modeled directly on the My Business Profile emblem:
  * - Circular avatar ring with crisp head & shoulders silhouette
- * - Smooth breathing scale + subtle floating head motion
- * - Spring pop + soft halo pulse whenever selected or tapped
+ * - Finite 1-shot spring bounce + subtle head nod + single halo pulse on tap/activation
+ * - Zero infinite background loops so Android/iOS UI threads stay 100% idle at rest
  */
 export const AnimatedProfileIcon: React.FC<AnimatedProfileIconProps> = React.memo(
   ({ color, size = 20, active = false, pulseKey = 0 }) => {
@@ -840,66 +840,61 @@ export const AnimatedProfileIcon: React.FC<AnimatedProfileIconProps> = React.mem
     const popScale = useRef(new Animated.Value(1)).current;
     const headFloat = useRef(new Animated.Value(0)).current;
     const ringPulse = useRef(new Animated.Value(0)).current;
+    const hasMountedRef = useRef(false);
 
-    // Gentle, continuous alive breathing animation for the person logo
+    // Run a crisp finite 1-shot animation only when selected or tapped (never an infinite loop)
     useEffect(() => {
-      const floatLoop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(headFloat, {
-            toValue: -1.1,
-            duration: 1350,
-            easing: Easing.inOut(Easing.sin),
-            useNativeDriver: true,
-          }),
-          Animated.timing(headFloat, {
-            toValue: 0,
-            duration: 1350,
-            easing: Easing.inOut(Easing.sin),
-            useNativeDriver: true,
-          }),
-        ])
-      );
-      floatLoop.start();
-      return () => floatLoop.stop();
-    }, [headFloat]);
-
-    // Soft halo pulse when active
-    useEffect(() => {
-      if (!active) {
+      if (!active && pulseKey === 0) {
         ringPulse.setValue(0);
+        headFloat.setValue(0);
+        hasMountedRef.current = true;
         return;
       }
-      const haloLoop = Animated.loop(
+      if (!hasMountedRef.current && !active) {
+        hasMountedRef.current = true;
+        return;
+      }
+      hasMountedRef.current = true;
+
+      popScale.setValue(0.86);
+      headFloat.setValue(0);
+      ringPulse.setValue(0);
+
+      const anim = Animated.parallel([
+        Animated.spring(popScale, {
+          toValue: 1,
+          friction: 5,
+          tension: 200,
+          useNativeDriver: true,
+        }),
         Animated.sequence([
-          Animated.timing(ringPulse, {
-            toValue: 1,
-            duration: 1700,
+          Animated.timing(headFloat, {
+            toValue: -1.4,
+            duration: 180,
             easing: Easing.out(Easing.quad),
             useNativeDriver: true,
           }),
-          Animated.timing(ringPulse, {
+          Animated.timing(headFloat, {
             toValue: 0,
-            duration: 0,
+            duration: 240,
+            easing: Easing.inOut(Easing.quad),
             useNativeDriver: true,
           }),
-          Animated.delay(500),
-        ])
-      );
-      haloLoop.start();
-      return () => haloLoop.stop();
-    }, [active, ringPulse]);
-
-    // Crisp spring pop when tapped or activated
-    useEffect(() => {
-      if (!active && pulseKey === 0) return;
-      popScale.setValue(0.86);
-      Animated.spring(popScale, {
-        toValue: 1,
-        friction: 5,
-        tension: 190,
-        useNativeDriver: true,
-      }).start();
-    }, [active, pulseKey, popScale]);
+        ]),
+        ...(active
+          ? [
+              Animated.timing(ringPulse, {
+                toValue: 1,
+                duration: 520,
+                easing: Easing.out(Easing.quad),
+                useNativeDriver: true,
+              }),
+            ]
+          : []),
+      ]);
+      anim.start();
+      return () => anim.stop();
+    }, [active, pulseKey, popScale, headFloat, ringPulse]);
 
     const haloScale = ringPulse.interpolate({
       inputRange: [0, 1],

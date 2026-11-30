@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  InteractionManager,
   Linking,
   Pressable,
   RefreshControl,
@@ -61,17 +62,21 @@ export const SavedBookmarksScreen: React.FC<SavedBookmarksScreenProps> = ({
     const unsub = TenderRadarService.subscribe((next) => {
       if (active) setRadarState(next);
     });
-    TenderRadarService.hydrate()
-      .then(() => TenderRadarService.refreshWatchedStatuses())
-      .then(() => {
-        if (active) setNowMs(Date.now());
-      })
-      .catch(() => undefined);
+    const interactionTask = InteractionManager.runAfterInteractions(() => {
+      if (!active) return;
+      TenderRadarService.hydrate()
+        .then(() => TenderRadarService.refreshWatchedStatuses())
+        .then(() => {
+          if (active) setNowMs(Date.now());
+        })
+        .catch(() => undefined);
+    });
 
     // Keep countdown labels and Open/Closed transitions fresh every 60s while viewing
     const timer = setInterval(() => setNowMs(Date.now()), 60_000);
     return () => {
       active = false;
+      interactionTask.cancel();
       unsub();
       clearInterval(timer);
     };

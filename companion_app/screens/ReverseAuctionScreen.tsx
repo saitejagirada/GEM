@@ -13,6 +13,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  InteractionManager,
   Linking,
   NativeModules,
   type NativeScrollEvent,
@@ -196,46 +197,50 @@ export const ReverseAuctionScreen: React.FC<ReverseAuctionScreenProps> = ({
     setIsScanningPdf(true);
     setActiveJump('overview');
     sectionYRef.current = {};
-    LocalPdfScanner.scanBidDocuments(baseBid)
-      .then((res) => {
-        if (!cancelled) setPdfScan(res);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setIsScanningPdf(false);
-      });
-
-    const probeIds = [
-      baseBid.b_id,
-      baseBid.parentBidId && baseBid.parentBidId !== baseBid.b_id ? baseBid.parentBidId : undefined,
-    ].filter((id): id is string => Boolean(id));
-    if (probeIds.length > 0) {
-      Promise.all(
-        probeIds.map((id) =>
-          GeMLiveSyncService.fetchBidOtherDetails(id)
-            .then((details) => ({ id, details }))
-            .catch(() => ({ id, details: null }))
-        )
-      )
-        .then((results) => {
-          if (cancelled) return;
-          const corrHit = results.find((r) => r.details?.hasCorrigendum);
-          const repHit = results.find((r) => r.details?.hasRepresentation);
-          if (corrHit || repHit) {
-            setCorrigendumBidId(corrHit?.id);
-            setRepresentationBidId(repHit?.id);
-            setOtherDetails({
-              hasCorrigendum: Boolean(corrHit),
-              hasRepresentation: Boolean(repHit),
-              checkedAt: (corrHit?.details || repHit?.details)!.checkedAt,
-            });
-          }
+    const interactionTask = InteractionManager.runAfterInteractions(() => {
+      if (cancelled) return;
+      LocalPdfScanner.scanBidDocuments(baseBid)
+        .then((res) => {
+          if (!cancelled) setPdfScan(res);
         })
-        .catch(() => undefined);
-    }
+        .catch(() => undefined)
+        .finally(() => {
+          if (!cancelled) setIsScanningPdf(false);
+        });
+
+      const probeIds = [
+        baseBid.b_id,
+        baseBid.parentBidId && baseBid.parentBidId !== baseBid.b_id ? baseBid.parentBidId : undefined,
+      ].filter((id): id is string => Boolean(id));
+      if (probeIds.length > 0) {
+        Promise.all(
+          probeIds.map((id) =>
+            GeMLiveSyncService.fetchBidOtherDetails(id)
+              .then((details) => ({ id, details }))
+              .catch(() => ({ id, details: null }))
+          )
+        )
+          .then((results) => {
+            if (cancelled) return;
+            const corrHit = results.find((r) => r.details?.hasCorrigendum);
+            const repHit = results.find((r) => r.details?.hasRepresentation);
+            if (corrHit || repHit) {
+              setCorrigendumBidId(corrHit?.id);
+              setRepresentationBidId(repHit?.id);
+              setOtherDetails({
+                hasCorrigendum: Boolean(corrHit),
+                hasRepresentation: Boolean(repHit),
+                checkedAt: (corrHit?.details || repHit?.details)!.checkedAt,
+              });
+            }
+          })
+          .catch(() => undefined);
+      }
+    });
 
     return () => {
       cancelled = true;
+      interactionTask.cancel();
     };
   }, [baseBid.bidNumber, baseBid.docUrl, baseBid.b_id, baseBid.parentBidId]);
 
