@@ -45,7 +45,7 @@ export interface SavedBookmarksScreenProps {
 
 type BookmarkFilterTab = 'ALL' | 'OPEN' | 'CLOSED';
 
-export const SavedBookmarksScreen: React.FC<SavedBookmarksScreenProps> = ({
+export const SavedBookmarksScreen: React.FC<SavedBookmarksScreenProps> = React.memo(({
   onBack,
   onInspectBid,
   onPrepareDocuments,
@@ -581,7 +581,7 @@ export const SavedBookmarksScreen: React.FC<SavedBookmarksScreenProps> = ({
       </ScrollView>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   root: { flex: 1 },

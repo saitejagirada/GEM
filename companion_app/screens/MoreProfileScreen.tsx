@@ -67,7 +67,7 @@ interface MenuRowItem {
   onPress: () => void;
 }
 
-export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = ({
+export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = React.memo(({
   onNavigateTab,
   onOpenPortfolio,
   onOpenCompanyLocker,
@@ -635,7 +635,7 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = ({
       />
     </ScrollView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

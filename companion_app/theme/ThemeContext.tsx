@@ -108,16 +108,14 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     let active = true;
-    LanguageAndGlossaryService.loadLanguage()
-      .then((saved) => {
-        if (active) setLanguageState(saved);
-      })
-      .catch(() => undefined);
-    loadThemePrefs()
-      .then((prefs) => {
+    Promise.all([LanguageAndGlossaryService.loadLanguage(), loadThemePrefs()])
+      .then(([savedLang, prefs]) => {
         if (!active) return;
-        if (prefs.colorMode) setColorMode(prefs.colorMode);
-        if (prefs.fontScale) setFontScaleState(prefs.fontScale);
+        if (savedLang && savedLang !== 'en') setLanguageState(savedLang);
+        if (prefs.colorMode && prefs.colorMode !== 'light') setColorMode(prefs.colorMode);
+        if (prefs.fontScale && prefs.fontScale !== DEFAULT_FONT_SCALE) {
+          setFontScaleState(prefs.fontScale);
+        }
       })
       .catch(() => undefined);
     return () => {

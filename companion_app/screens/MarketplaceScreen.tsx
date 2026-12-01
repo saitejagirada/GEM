@@ -662,7 +662,7 @@ const ServiceGridCard = React.memo<ServiceGridCardProps>(
 // ==========================================
 // MAIN MARKETPLACE SCREEN
 // ==========================================
-export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
+export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = React.memo(({
   initialCategory,
   initialQuery,
   initialTypeTab,
@@ -883,6 +883,7 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
         if (cached && cached.items.length > 0) {
           requestSequence.current += 1;
           loadMoreLockRef.current = false;
+          setIsLoadingMore(false);
           itemsListRef.current = cached.items;
           setItemsList(cached.items);
           setCurrentPage(cached.currentPage);
@@ -901,6 +902,7 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
 
       const requestId = ++requestSequence.current;
       loadMoreLockRef.current = false;
+      setIsLoadingMore(false);
       setLoadMoreError(null);
 
       if (fromPullToRefresh) {
@@ -1028,15 +1030,25 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
       setLoadMoreError(null);
       const nextPage = currentPage + 1;
 
+      let loadMoreTimeoutId: ReturnType<typeof setTimeout> | null = null;
       try {
-        const stream = await MarketplaceService.fetchLiveCategoryStream({
-          type: 'PRODUCT',
-          category: selectedCategory,
-          subcategorySlug: activeProductQuery ? undefined : selectedSubcategorySlug,
-          subcategoryName: activeProductQuery ? undefined : selectedSubcategoryName,
-          query: activeProductQuery || undefined,
-          page: nextPage,
-        });
+        const stream = await Promise.race([
+          MarketplaceService.fetchLiveCategoryStream({
+            type: 'PRODUCT',
+            category: selectedCategory,
+            subcategorySlug: activeProductQuery ? undefined : selectedSubcategorySlug,
+            subcategoryName: activeProductQuery ? undefined : selectedSubcategoryName,
+            query: activeProductQuery || undefined,
+            page: nextPage,
+          }),
+          new Promise<never>((_, reject) => {
+            loadMoreTimeoutId = setTimeout(
+              () => reject(new Error('Pagination timeout')),
+              14000
+            );
+          }),
+        ]);
+        if (loadMoreTimeoutId) clearTimeout(loadMoreTimeoutId);
         if (requestId !== requestSequence.current) return;
 
         if (stream.items && stream.items.length > 0) {
@@ -1083,6 +1095,7 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
         if (requestId !== requestSequence.current) return;
         setLoadMoreError(`Could not load Page ${nextPage}. Tap to retry.`);
       } finally {
+        if (loadMoreTimeoutId) clearTimeout(loadMoreTimeoutId);
         if (requestId === requestSequence.current) {
           loadMoreLockRef.current = false;
           setIsLoadingMore(false);
@@ -2089,10 +2102,10 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
             ListFooterComponent={productsListFooter}
             ListEmptyComponent={productsListEmpty}
             columnWrapperStyle={styles.productRowWrapper}
-            removeClippedSubviews={false}
-            windowSize={11}
-            initialNumToRender={8}
-            maxToRenderPerBatch={8}
+            removeClippedSubviews={true}
+            windowSize={5}
+            initialNumToRender={6}
+            maxToRenderPerBatch={6}
             refreshControl={
               <RefreshControl
                 refreshing={isPullRefreshing}
@@ -2120,10 +2133,10 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
           renderItem={renderServiceGridItem}
           ListHeaderComponent={servicesListHeader}
           columnWrapperStyle={styles.productRowWrapper}
-          removeClippedSubviews={false}
-          windowSize={11}
-          initialNumToRender={8}
-          maxToRenderPerBatch={10}
+          removeClippedSubviews={true}
+          windowSize={5}
+          initialNumToRender={6}
+          maxToRenderPerBatch={6}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshingServices}
@@ -2514,7 +2527,7 @@ export const MarketplaceScreen: React.FC<MarketplaceScreenProps> = ({
       />
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

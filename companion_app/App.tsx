@@ -95,10 +95,12 @@ const MainAppContent: React.FC = () => {
   const [accountTapCount, setAccountTapCount] = useState<number>(0);
   const [subScreen, setSubScreen] = useState<SubScreen>('NONE');
 
-  // Lazy keep-alive: mark each main tab visited the first time it opens so future switches are 0ms
-  useEffect(() => {
-    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
-  }, [activeTab]);
+  // Synchronously mark tab visited + switch in one batched render (zero double-render lag)
+  const activateMainTab = useCallback((tab: MainTab) => {
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+    setActiveTab(tab);
+    setSubScreen('NONE');
+  }, []);
   const [bids, setBids] = useState<DeconstructedBidDoc[]>([]);
   const [totalPortalBids, setTotalPortalBids] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(true);
@@ -122,16 +124,20 @@ const MainAppContent: React.FC = () => {
   const [preparedBids, setPreparedBids] = useState<DeconstructedBidDoc[]>([]);
   const [workInitialSection, setWorkInitialSection] = useState<PreparationSection>('DOCUMENTS');
 
-  // Dismiss branded GeM splash smoothly after brief launch reveal
+  // Dismiss branded GeM splash smoothly & fast (guaranteed fallback so splash can never hang)
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const startTimer = setTimeout(() => {
       Animated.timing(splashOpacity, {
         toValue: 0,
-        duration: 280,
+        duration: 220,
         useNativeDriver: true,
       }).start(() => setShowSplash(false));
-    }, 1050);
-    return () => clearTimeout(timer);
+    }, 450);
+    const hardDismissTimer = setTimeout(() => setShowSplash(false), 1200);
+    return () => {
+      clearTimeout(startTimer);
+      clearTimeout(hardDismissTimer);
+    };
   }, [splashOpacity]);
 
   // Hardware Back Button Navigation Stack Manager
@@ -215,19 +221,26 @@ const MainAppContent: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadData();
+    const task = InteractionManager.runAfterInteractions(() => {
+      void loadData();
+    });
+    return () => task.cancel();
   }, [loadData]);
 
-  // Wire real Android/iOS OS Notification Center + Background Fetch & tap-to-open tender routing
+  // Wire real Android/iOS OS Notification Center + Background Fetch well after first paint
   useEffect(() => {
+    let initTimer: ReturnType<typeof setTimeout> | null = null;
     const task = InteractionManager.runAfterInteractions(() => {
-      void NativeDailyNotifications.initialize();
+      initTimer = setTimeout(() => {
+        void NativeDailyNotifications.initialize();
+      }, 2000);
     });
     const unsubTap = NativeDailyNotifications.subscribeNotificationTaps((bid) => {
       setSelectedBid(bid);
     });
     return () => {
       task.cancel();
+      if (initTimer) clearTimeout(initTimer);
       unsubTap();
     };
   }, []);
@@ -301,65 +314,99 @@ const MainAppContent: React.FC = () => {
     return combined;
   }, [preparedBids, bids]);
 
-  const handleHomeNavigate = (target: string, params?: HomeNavigateParams) => {
-    if (target === 'MARKET') {
-      setMarketNavCategory(params?.category);
-      setMarketNavQuery(params?.search);
-      setMarketNavTypeTab(params?.typeTab);
-      setMarketNavTrigger((n) => n + 1);
-      setActiveTab('SEARCH');
-      setSubScreen('NONE');
-    } else if (target === 'RAILWAYS') {
-      setBidsNavSearch('');
-      setBidsNavRailwaysOnly(true);
-      setBidsNavTrigger((n) => n + 1);
-      setActiveTab('BIDS');
-      setSubScreen('NONE');
-    } else if (target === 'BIDS') {
-      setBidsNavRailwaysOnly(false);
-      if (params?.search !== undefined) {
-        setBidsNavSearch(params.search);
-        setBidsNavTrigger((n) => n + 1);
-      } else {
-        setBidsNavSearch('');
-        setBidsNavTrigger((n) => n + 1);
-      }
-      setActiveTab('BIDS');
-      setSubScreen('NONE');
-    } else if (target === 'AUCTIONS') {
-      setActiveTab('AUCTIONS');
-      setSubScreen('NONE');
-    } else if (target === 'ORDERS') {
-      if (params?.search !== undefined) setContractsNavSearch(params.search);
-      setSubScreen('CONTRACTS');
-    } else if (target === 'PORTFOLIO') {
-      setSubScreen('PORTFOLIO');
-    } else if (target === 'BOOKMARKS') {
-      setSubScreen('BOOKMARKS');
-    } else if (target === 'PORTAL') {
-      setSubScreen('PORTAL');
-    } else if (target === 'CATEGORIES') {
-      setSubScreen('CATEGORIES');
-    } else if (target === 'HELP') {
-      setSubScreen('HELP');
-    } else if (target === 'MORE') {
-      setActiveTab('MORE');
-      setSubScreen('NONE');
-    } else if (target === 'REG_BUYER') {
-      setSubScreen('REG_BUYER');
-    } else if (target === 'REG_SELLER') {
-      setSubScreen('REG_SELLER');
-    }
-  };
+  const handleSelectBid = useCallback((bid: DeconstructedBidDoc) => {
+    setSelectedBid(bid);
+  }, []);
 
-  const handleSelectCategory = (cat: MarketplaceCategory) => {
-    setMarketNavCategory(cat.name);
-    setMarketNavQuery(undefined);
-    setMarketNavTypeTab(cat.type === 'SERVICE' ? 'Services' : 'Products');
-    setMarketNavTrigger((n) => n + 1);
+  const handleCloseSubScreen = useCallback(() => {
     setSubScreen('NONE');
-    setActiveTab('SEARCH');
-  };
+  }, []);
+
+  const handleOpenMyWork = useCallback(() => {
+    setSubScreen('PORTFOLIO');
+  }, []);
+
+  const handleOpenOfficialPortal = useCallback(() => {
+    setSubScreen('PORTAL');
+  }, []);
+
+  const handleOpenPortfolio = useCallback(() => {
+    setWorkInitialSection('DOCUMENTS');
+    setSubScreen('PORTFOLIO');
+  }, []);
+
+  const handleOpenCompanyLocker = useCallback(() => {
+    setWorkInitialSection('LOCKER');
+    setSubScreen('PORTFOLIO');
+  }, []);
+
+  const handleOpenBookmarks = useCallback(() => {
+    setSubScreen('BOOKMARKS');
+  }, []);
+
+  const handleBrowseBids = useCallback(() => {
+    activateMainTab('BIDS');
+  }, [activateMainTab]);
+
+  const handleHomeNavigate = useCallback(
+    (target: string, params?: HomeNavigateParams) => {
+      if (target === 'MARKET') {
+        setMarketNavCategory(params?.category);
+        setMarketNavQuery(params?.search);
+        setMarketNavTypeTab(params?.typeTab);
+        setMarketNavTrigger((n) => n + 1);
+        activateMainTab('SEARCH');
+      } else if (target === 'RAILWAYS') {
+        setBidsNavSearch('');
+        setBidsNavRailwaysOnly(true);
+        setBidsNavTrigger((n) => n + 1);
+        activateMainTab('BIDS');
+      } else if (target === 'BIDS') {
+        setBidsNavRailwaysOnly(false);
+        if (params?.search !== undefined) {
+          setBidsNavSearch(params.search);
+          setBidsNavTrigger((n) => n + 1);
+        } else {
+          setBidsNavSearch('');
+          setBidsNavTrigger((n) => n + 1);
+        }
+        activateMainTab('BIDS');
+      } else if (target === 'AUCTIONS') {
+        activateMainTab('AUCTIONS');
+      } else if (target === 'ORDERS') {
+        if (params?.search !== undefined) setContractsNavSearch(params.search);
+        setSubScreen('CONTRACTS');
+      } else if (target === 'PORTFOLIO') {
+        setSubScreen('PORTFOLIO');
+      } else if (target === 'BOOKMARKS') {
+        setSubScreen('BOOKMARKS');
+      } else if (target === 'PORTAL') {
+        setSubScreen('PORTAL');
+      } else if (target === 'CATEGORIES') {
+        setSubScreen('CATEGORIES');
+      } else if (target === 'HELP') {
+        setSubScreen('HELP');
+      } else if (target === 'MORE') {
+        activateMainTab('MORE');
+      } else if (target === 'REG_BUYER') {
+        setSubScreen('REG_BUYER');
+      } else if (target === 'REG_SELLER') {
+        setSubScreen('REG_SELLER');
+      }
+    },
+    [activateMainTab]
+  );
+
+  const handleSelectCategory = useCallback(
+    (cat: MarketplaceCategory) => {
+      setMarketNavCategory(cat.name);
+      setMarketNavQuery(undefined);
+      setMarketNavTypeTab(cat.type === 'SERVICE' ? 'Services' : 'Products');
+      setMarketNavTrigger((n) => n + 1);
+      activateMainTab('SEARCH');
+    },
+    [activateMainTab]
+  );
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.surface }]}>
@@ -506,47 +553,46 @@ const MainAppContent: React.FC = () => {
         )}
         {subScreen === 'BOOKMARKS' && (
           <SavedBookmarksScreen
-            onBack={() => setSubScreen('NONE')}
-            onInspectBid={(bid) => setSelectedBid(bid)}
+            onBack={handleCloseSubScreen}
+            onInspectBid={handleSelectBid}
             onPrepareDocuments={openPreparation}
-            onBrowseBids={() => {
-              setSubScreen('NONE');
-              setActiveTab('BIDS');
-            }}
+            onBrowseBids={handleBrowseBids}
           />
         )}
         {subScreen === 'REG_BUYER' && (
-          <PortalRegistrationScreen initialMode="BUYER" onBack={() => setSubScreen('NONE')} />
+          <PortalRegistrationScreen initialMode="BUYER" onBack={handleCloseSubScreen} />
         )}
         {subScreen === 'REG_SELLER' && (
-          <PortalRegistrationScreen initialMode="SELLER" onBack={() => setSubScreen('NONE')} />
+          <PortalRegistrationScreen initialMode="SELLER" onBack={handleCloseSubScreen} />
         )}
-        {subScreen === 'HELP' && <HelpScreen onBack={() => setSubScreen('NONE')} />}
+        {subScreen === 'HELP' && <HelpScreen onBack={handleCloseSubScreen} />}
 
-        {/* Lazy Keep-Alive Main Tabs: instant switching + preserved scroll & loaded lists */}
+        {/* Lazy Keep-Alive Main Tabs: React.memo screens + stable callbacks = instant 0ms switches */}
         {visitedTabs.HOME && (
           <View
-            style={[
-              styles.tabPane,
-              { display: subScreen === 'NONE' && activeTab === 'HOME' ? 'flex' : 'none' },
-            ]}
+            style={
+              subScreen === 'NONE' && activeTab === 'HOME'
+                ? styles.tabPaneVisible
+                : styles.tabPaneHidden
+            }
           >
             <HomeScreen
               bids={bids}
               totalPortalBids={totalPortalBids}
               onNavigateTab={handleHomeNavigate}
-              onSelectBid={(bid) => setSelectedBid(bid)}
-              onOpenMyWork={() => setSubScreen('PORTFOLIO')}
-              onOpenOfficialPortal={() => setSubScreen('PORTAL')}
+              onSelectBid={handleSelectBid}
+              onOpenMyWork={handleOpenMyWork}
+              onOpenOfficialPortal={handleOpenOfficialPortal}
             />
           </View>
         )}
         {visitedTabs.SEARCH && (
           <View
-            style={[
-              styles.tabPane,
-              { display: subScreen === 'NONE' && activeTab === 'SEARCH' ? 'flex' : 'none' },
-            ]}
+            style={
+              subScreen === 'NONE' && activeTab === 'SEARCH'
+                ? styles.tabPaneVisible
+                : styles.tabPaneHidden
+            }
           >
             <MarketplaceScreen
               initialCategory={marketNavCategory}
@@ -559,10 +605,11 @@ const MainAppContent: React.FC = () => {
         )}
         {visitedTabs.BIDS && (
           <View
-            style={[
-              styles.tabPane,
-              { display: subScreen === 'NONE' && activeTab === 'BIDS' ? 'flex' : 'none' },
-            ]}
+            style={
+              subScreen === 'NONE' && activeTab === 'BIDS'
+                ? styles.tabPaneVisible
+                : styles.tabPaneHidden
+            }
           >
             <BidsHubScreen
               bids={bids}
@@ -571,40 +618,36 @@ const MainAppContent: React.FC = () => {
               navTrigger={bidsNavTrigger}
               onSyncLive={loadData}
               isSyncing={isSyncing}
-              onInspectBid={(bid) => setSelectedBid(bid)}
+              onInspectBid={handleSelectBid}
               onPrepareDocuments={openPreparation}
             />
           </View>
         )}
         {visitedTabs.AUCTIONS && (
           <View
-            style={[
-              styles.tabPane,
-              { display: subScreen === 'NONE' && activeTab === 'AUCTIONS' ? 'flex' : 'none' },
-            ]}
+            style={
+              subScreen === 'NONE' && activeTab === 'AUCTIONS'
+                ? styles.tabPaneVisible
+                : styles.tabPaneHidden
+            }
           >
             <AuctionsHubScreen onPrepareDocuments={openPreparation} />
           </View>
         )}
         {visitedTabs.MORE && (
           <View
-            style={[
-              styles.tabPane,
-              { display: subScreen === 'NONE' && activeTab === 'MORE' ? 'flex' : 'none' },
-            ]}
+            style={
+              subScreen === 'NONE' && activeTab === 'MORE'
+                ? styles.tabPaneVisible
+                : styles.tabPaneHidden
+            }
           >
             <MoreProfileScreen
               onNavigateTab={handleHomeNavigate}
-              onOpenPortfolio={() => {
-                setWorkInitialSection('DOCUMENTS');
-                setSubScreen('PORTFOLIO');
-              }}
-              onOpenCompanyLocker={() => {
-                setWorkInitialSection('LOCKER');
-                setSubScreen('PORTFOLIO');
-              }}
-              onOpenBookmarks={() => setSubScreen('BOOKMARKS')}
-              onOpenOfficialPortal={() => setSubScreen('PORTAL')}
+              onOpenPortfolio={handleOpenPortfolio}
+              onOpenCompanyLocker={handleOpenCompanyLocker}
+              onOpenBookmarks={handleOpenBookmarks}
+              onOpenOfficialPortal={handleOpenOfficialPortal}
             />
           </View>
         )}
@@ -631,8 +674,7 @@ const MainAppContent: React.FC = () => {
                 if (item.id === 'MORE') {
                   setAccountTapCount((c) => c + 1);
                 }
-                setActiveTab(item.id);
-                setSubScreen('NONE');
+                activateMainTab(item.id);
               }}
               style={[
                 styles.navItem,
@@ -872,8 +914,12 @@ const styles = StyleSheet.create({
   screenBody: {
     flex: 1,
   },
-  tabPane: {
+  tabPaneVisible: {
     flex: 1,
+    display: 'flex',
+  },
+  tabPaneHidden: {
+    display: 'none',
   },
   subHeaderBar: {
     height: 48,

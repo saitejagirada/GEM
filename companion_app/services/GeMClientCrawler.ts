@@ -494,10 +494,53 @@ export class GeMClientCrawler {
    * Prefers GeM's lightweight native JSON endpoint (`?_xhr=1`) and resolves redirecting alias slugs
    * to their canonical `browse_node.url` so Page 2+ never loops back to Page 1.
    */
+  /**
+   * Fetches an HTTP response and reads its full body text under a single hard timeout.
+   * Covers both header resolution AND `resp.text()` streaming so stalled Android OkHttp
+   * chunked responses from mkp.gem.gov.in can never hang pagination indefinitely.
+   */
+  private static async fetchTextWithTimeout(
+    url: string,
+    headers: Record<string, string>,
+    timeoutMs: number
+  ): Promise<{ ok: boolean; status: number; contentType: string; text: string }> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {
+          // Ignore abort errors
+        }
+        reject(new Error(`GeM request timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+
+    try {
+      const result = await Promise.race([
+        (async () => {
+          const resp = await fetch(url, {
+            method: 'GET',
+            headers,
+            signal: controller.signal,
+          });
+          const contentType = resp.headers?.get?.('content-type') || '';
+          const text = resp.ok ? await resp.text() : '';
+          return { ok: resp.ok, status: resp.status, contentType, text };
+        })(),
+        timeoutPromise,
+      ]);
+      return result;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   public static async fetchCategoryPage(
     categorySlug: string,
     page: number = 1,
-    timeoutMs: number = 12000,
+    timeoutMs: number = 10000,
     allowFallback: boolean = true,
     skipHtmlFallback: boolean = false
   ): Promise<GeMPageResult> {
@@ -518,26 +561,22 @@ export class GeMClientCrawler {
     const fetchJsonForSlug = async (slugToQuery: string): Promise<{ data: GeMXhrResponse | null; failed: boolean }> => {
       // Passing don_load_facets=true skips heavy server facet aggregation (3x-5x faster on mkp.gem.gov.in)
       const url = `${this.BASE_URL}/${slugToQuery}/search?don_load_facets=true&home=false&page=${page}&select_custom_filter=false&_xhr=1`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const resp = await fetch(url, {
-          method: 'GET',
-          headers: {
+        const res = await this.fetchTextWithTimeout(
+          url,
+          {
             'User-Agent': this.USER_AGENT,
             'X-Requested-With': 'XMLHttpRequest',
             'Accept': 'application/json, text/javascript, */*; q=0.01',
           },
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-        if (!resp.ok) return { data: null, failed: resp.status >= 500 || resp.status === 429 };
-        const ct = resp.headers?.get?.('content-type') || '';
-        const text = await resp.text();
-        if (!ct.includes('json') && !text.trim().startsWith('{')) return { data: null, failed: false };
-        return { data: JSON.parse(text) as GeMXhrResponse, failed: false };
+          timeoutMs
+        );
+        if (!res.ok) return { data: null, failed: res.status >= 500 || res.status === 429 };
+        if (!res.contentType.includes('json') && !res.text.trim().startsWith('{')) {
+          return { data: null, failed: false };
+        }
+        return { data: JSON.parse(res.text) as GeMXhrResponse, failed: false };
       } catch {
-        clearTimeout(timer);
         return { data: null, failed: true };
       }
     };
@@ -602,34 +641,31 @@ export class GeMClientCrawler {
         }
       }
 
-      if (skipHtmlFallback) {
+      // Skip slow HTML fallback when explicitly disabled OR when JSON timed out on page 2+
+      if (skipHtmlFallback || (page > 1 && jsonRes.failed)) {
         return { items: [], hasMore: false, page, failed: jsonRes.failed };
       }
 
       // Fallback to HTML fetch only when JSON endpoint did not return JSON
       const targetSlug = this.canonicalSlugCache.get(cleanSlug) || resolvedSlug;
       const htmlUrl = `${this.BASE_URL}/${targetSlug}/search?don_load_facets=true&home=false&page=${page}&select_custom_filter=false`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      const resp = await fetch(htmlUrl, {
-        method: 'GET',
-        headers: {
+      const htmlRes = await this.fetchTextWithTimeout(
+        htmlUrl,
+        {
           'User-Agent': this.USER_AGENT,
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         },
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
+        timeoutMs
+      );
 
-      if (!resp.ok) {
+      if (!htmlRes.ok) {
         if (allowFallback && page === 1 && config?.name) {
           return await this.searchLiveProducts(config.name, page, timeoutMs, false);
         }
-        return { items: [], hasMore: false, page, failed: resp.status >= 500 || resp.status === 429 };
+        return { items: [], hasMore: false, page, failed: htmlRes.status >= 500 || htmlRes.status === 429 };
       }
 
-      const html = await resp.text();
+      const html = htmlRes.text;
       const items = this.parseGeMHtml(html, config.category, config.priceUnit, config.defaultEta);
       if (allowFallback && page === 1 && items.length === 0 && config.name) {
         return await this.searchLiveProducts(config.name, page, timeoutMs, false);
@@ -728,24 +764,20 @@ export class GeMClientCrawler {
     const url = `${this.BASE_URL}/search?q=${encodeURIComponent(trimmed)}&page=${page}`;
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      const resp = await fetch(url, {
-        method: 'GET',
-        headers: {
+      const searchRes = await this.fetchTextWithTimeout(
+        url,
+        {
           'User-Agent': this.USER_AGENT,
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         },
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
+        timeoutMs
+      );
 
-      if (!resp.ok) {
-        return { items: [], hasMore: false, page };
+      if (!searchRes.ok) {
+        return { items: [], hasMore: false, page, failed: searchRes.status >= 500 || searchRes.status === 429 };
       }
 
-      const html = await resp.text();
+      const html = searchRes.text;
       const items = this.parseGeMHtml(html, 'Marketplace Search', 'per Unit', '2–4 Days Delivery');
       if (items.length > 0) {
         const hasMore = html.includes(`page=${page + 1}`) && items.length > 0;

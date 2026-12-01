@@ -12,6 +12,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  InteractionManager,
   Linking,
   Modal,
   Pressable,
@@ -105,7 +106,7 @@ function getShortCountdown(closingTimeUtc: string): { label: string; urgent: boo
   };
 }
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({
+export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
   bids,
   totalPortalBids = 0,
   onNavigateTab,
@@ -134,17 +135,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [editHighValue, setEditHighValue] = useState<boolean>(false);
 
   useEffect(() => {
+    let active = true;
+    let staggerTimer: ReturnType<typeof setTimeout> | null = null;
+    let interactionTask: { cancel: () => void } | null = null;
     const unsub = TenderRadarService.subscribe((next) => setRadar(next));
     TenderRadarService.hydrate().then((hydratedState) => {
+      if (!active) return;
       setRadar(hydratedState);
-      if (hydratedState.config.keywords.length > 0) {
-        void TenderRadarService.refreshRadar(false);
+      if (hydratedState.config.keywords.length === 0 && hydratedState.watched.length === 0) {
+        return;
       }
-      if (hydratedState.watched.length > 0) {
-        void TenderRadarService.checkWatchedCorrigenda();
-      }
+      // Stagger live network scans past initial render & App's primary portal session warmup
+      interactionTask = InteractionManager.runAfterInteractions(() => {
+        staggerTimer = setTimeout(async () => {
+          if (!active) return;
+          if (hydratedState.config.keywords.length > 0) {
+            await TenderRadarService.refreshRadar(false).catch(() => undefined);
+          }
+          if (active && hydratedState.watched.length > 0) {
+            await TenderRadarService.checkWatchedCorrigenda().catch(() => undefined);
+          }
+        }, 900);
+      });
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      interactionTask?.cancel();
+      if (staggerTimer) clearTimeout(staggerTimer);
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -1306,7 +1325,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </Modal>
     </ScrollView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

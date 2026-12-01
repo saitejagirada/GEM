@@ -122,7 +122,7 @@ function mapStatusTabToPortalParam(tab: GeMStatusTab): GeMPortalStatusType {
   return 'ongoing_bids';
 }
 
-export const BidsHubScreen: React.FC<BidsHubScreenProps> = ({
+export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
   bids,
   initialSearch,
   initialRailwaysOnly = false,
@@ -989,7 +989,7 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = ({
       />
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

@@ -119,7 +119,7 @@ const mapBidDocToReverseAuction = (bid: DeconstructedBidDoc): ReverseAuctionDeta
   };
 };
 
-export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = ({ onPrepareDocuments }) => {
+export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({ onPrepareDocuments }) => {
   const { colors, fontMultiplier, t } = useTheme();
   const [activeTab, setActiveTab] = useState<TabMode>('Live Reverse');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -698,7 +698,7 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = ({ onPrepareD
       />
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

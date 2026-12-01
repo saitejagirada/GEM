@@ -219,6 +219,13 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
     if (!prefs.enabled || permStatus !== 'granted') {
       const grantedStatus = await NativeDailyNotifications.requestPermission();
       setPermStatus(grantedStatus);
+      if (grantedStatus === 'unavailable') {
+        Alert.alert(
+          'Rebuild App for OS Notifications',
+          'Phone Notification Center alerts require the latest installed APK/IPA build with native notification support.'
+        );
+        return;
+      }
       if (grantedStatus !== 'granted') {
         Alert.alert(
           'Notification Permission Needed',
@@ -242,6 +249,13 @@ export const DailyTrackerNotificationFeed: React.FC<DailyTrackerNotificationFeed
     const res = await NativeDailyNotifications.sendTestOsNotification(topNotification);
     setPermStatus(res.status);
     if (!res.ok) {
+      if (res.status === 'unavailable') {
+        Alert.alert(
+          'Rebuild App for OS Notifications',
+          'Phone Notification Center alerts require the latest installed APK/IPA build with native notification support.'
+        );
+        return;
+      }
       Alert.alert(
         'Enable Phone Notifications',
         'Please allow notifications in Settings to receive alerts in your phone Notification Center.',
