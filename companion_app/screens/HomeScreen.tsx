@@ -53,6 +53,7 @@ export interface HomeNavigateParams {
 export interface HomeScreenProps {
   bids: DeconstructedBidDoc[];
   totalPortalBids?: number;
+  usingGlobalFallback?: boolean;
   onNavigateTab: (
     tab:
       | 'MARKET'
@@ -109,6 +110,7 @@ function getShortCountdown(closingTimeUtc: string): { label: string; urgent: boo
 export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
   bids,
   totalPortalBids = 0,
+  usingGlobalFallback = false,
   onNavigateTab,
   onSelectBid,
   onOpenMyWork,
@@ -355,7 +357,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
         </Text>
         <Text style={[styles.welcomeSubtitle, { color: colors.textSecondary, fontSize: 13.5 * fontMultiplier }]}>
           {(totalPortalBids || bids.length) > 0
-            ? `${(totalPortalBids || bids.length).toLocaleString('en-IN')} live public GeM tenders · Direct phone-to-GeM feed`
+            ? usingGlobalFallback
+              ? `${(totalPortalBids || bids.length).toLocaleString('en-IN')} public Global GeM tenders · Full national feed opens in browser`
+              : `${(totalPortalBids || bids.length).toLocaleString('en-IN')} live public GeM tenders · Direct phone-to-GeM feed`
             : t('homeHeroSub')}
         </Text>
       </View>
@@ -971,7 +975,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
             </View>
             <Text style={[styles.quickCardTitle, { color: colors.textPrimary }]}>Bids &amp; Tenders</Text>
             <Text style={[styles.quickCardSubtitle, { color: colors.textMuted }]}>
-              {totalPortalBids > 0 ? `${totalPortalBids.toLocaleString('en-IN')} live` : 'Live public feed'}
+              {totalPortalBids > 0
+                ? usingGlobalFallback
+                  ? `${totalPortalBids.toLocaleString('en-IN')} global · Portal ↗`
+                  : `${totalPortalBids.toLocaleString('en-IN')} live`
+                : 'Live public feed'}
             </Text>
           </Pressable>
 

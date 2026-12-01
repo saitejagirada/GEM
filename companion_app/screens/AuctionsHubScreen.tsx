@@ -143,6 +143,7 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [portalBlockedError, setPortalBlockedError] = useState<string | null>(null);
   const [watchedSet, setWatchedSet] = useState<Set<string>>(
     () => new Set(TenderRadarService.getState().watched.map((w) => w.bid.bidNumber.trim().toLowerCase()))
   );
@@ -181,10 +182,14 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
             setReverseAuctions([]);
             setTotalPortalRas(0);
             setIsOffline(true);
+            setPortalBlockedError(null);
           } else {
             setLoadMoreError('You appear to be offline. Tap to retry.');
           }
           return;
+        }
+        if (!append) {
+          setIsOffline(false);
         }
 
         const isExactBidNum = /^GEM\/\d{4}\/[BR]\/\d+/i.test(debouncedQuery);
@@ -209,7 +214,8 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
           } else {
             setReverseAuctions([]);
             setTotalPortalRas(0);
-            setIsOffline(true);
+            setIsOffline(false);
+            setPortalBlockedError(batch.error);
             setHasMore(false);
           }
           return;
@@ -221,6 +227,7 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
         setLastPageFetched(batch.lastPageFetched);
         setHasMore(batch.hasMore);
         setIsOffline(false);
+        setPortalBlockedError(null);
 
         const cacheKey = `${debouncedQuery}|${highValueOnly ? 'hv' : ''}|${sortOrder}`;
         setReverseAuctions((prev) => {
@@ -241,13 +248,24 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
           };
           return nextItems;
         });
-      } catch {
+      } catch (err) {
         if (append) {
           setLoadMoreError('Unable to load the next auctions batch. Tap to retry.');
         } else {
           setReverseAuctions([]);
           setTotalPortalRas(0);
-          setIsOffline(true);
+          const stillOnline = await isNetworkOnline().catch(() => false);
+          if (!stillOnline) {
+            setIsOffline(true);
+            setPortalBlockedError(null);
+          } else {
+            setIsOffline(false);
+            setPortalBlockedError(
+              err instanceof Error
+                ? err.message
+                : 'bidplus.gem.gov.in is not responding to direct app requests right now.'
+            );
+          }
         }
       } finally {
         if (reqId === reqIdRef.current) {
@@ -270,6 +288,7 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
       setHasMore(MODULE_RA_CACHE.hasMore);
       setIsLoading(false);
       setIsOffline(false);
+      setPortalBlockedError(null);
       return;
     }
     setIsLoading(true);
@@ -504,13 +523,31 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
           <View style={{ flex: 1 }}>
             <Text style={[styles.pageTitle, { color: colors.textPrimary }]}>Auctions</Text>
             <View style={styles.liveCountRow}>
-              <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
+              <View
+                style={[
+                  styles.liveDot,
+                  {
+                    backgroundColor:
+                      activeTab === 'Forward e-Scrap'
+                        ? colors.success
+                        : isOffline
+                          ? colors.danger
+                          : portalBlockedError
+                            ? colors.warning
+                            : colors.success,
+                  },
+                ]}
+              />
               <Text style={[styles.progressMeta, { color: colors.textSecondary }]}>
                 {activeTab === 'Forward e-Scrap'
                   ? 'Official forwardauction.gem.gov.in handoff'
                   : totalPortalRas > 0
                     ? `${totalPortalRas.toLocaleString('en-IN')} live reverse auctions on GeM`
-                    : 'Live reverse auctions directly from GeM'}
+                    : isOffline
+                      ? 'No internet connection'
+                      : portalBlockedError
+                        ? 'Browser verification required on bidplus.gem.gov.in'
+                        : 'Live reverse auctions directly from GeM'}
               </Text>
             </View>
           </View>
@@ -639,28 +676,48 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
               </View>
             ) : isOffline ? (
               <View style={styles.emptyContainer}>
+                <View style={[styles.emptyBadge, { backgroundColor: colors.dangerTint }]}>
+                  <Text style={[styles.emptyBadgeText, { color: colors.danger }]}>!</Text>
+                </View>
+                <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+                  No Internet Connection
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+                  Connect to Wi-Fi or mobile data and tap Retry to fetch live Reverse Auctions from
+                  GeM.
+                </Text>
+                <PrimaryButton
+                  label="Retry Connection"
+                  onPress={() => loadAuctionBatch(1, false)}
+                  style={{ marginTop: 14, minWidth: 230 }}
+                />
+              </View>
+            ) : portalBlockedError ? (
+              <View style={styles.emptyContainer}>
                 <View style={[styles.emptyBadge, { backgroundColor: colors.primaryTint }]}>
                   <Text style={[styles.emptyBadgeText, { color: colors.primary }]}>↗</Text>
                 </View>
                 <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-                  Open Official GeM Reverse Auctions
+                  Browser Verification Required
                 </Text>
                 <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                  bidplus.gem.gov.in currently requires browser verification or your network is offline. Open live auctions directly in your browser or retry.
+                  Your internet is connected, but bidplus.gem.gov.in currently requires browser
+                  verification for Live Reverse Auctions. Open official auctions in your browser or
+                  tap Retry.
                 </Text>
                 <PrimaryButton
-                  label="Open Official GeM Auctions ↗"
+                  label="Open Live Reverse Auctions ↗"
                   onPress={() =>
                     void Linking.openURL('https://bidplus.gem.gov.in/all-bids').catch(
                       () => undefined
                     )
                   }
-                  style={{ marginTop: 14, minWidth: 230 }}
+                  style={{ marginTop: 14, minWidth: 240 }}
                 />
                 <SecondaryButton
-                  label="Retry Connection"
+                  label="Retry Live Sync"
                   onPress={() => loadAuctionBatch(1, false)}
-                  style={{ marginTop: 10, minWidth: 230 }}
+                  style={{ marginTop: 10, minWidth: 240 }}
                 />
               </View>
             ) : (

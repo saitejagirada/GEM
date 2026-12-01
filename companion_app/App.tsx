@@ -104,6 +104,9 @@ const MainAppContent: React.FC = () => {
   }, []);
   const [bids, setBids] = useState<DeconstructedBidDoc[]>([]);
   const [totalPortalBids, setTotalPortalBids] = useState<number>(0);
+  const [portalOrigin, setPortalOrigin] = useState<'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in'>(
+    () => GeMLiveSyncService.getLiveStats().portalOrigin
+  );
   const [isSyncing, setIsSyncing] = useState<boolean>(true);
 
   // Navigation parameters forwarded from Home / Categories
@@ -196,6 +199,9 @@ const MainAppContent: React.FC = () => {
       if (stats?.totalPortalOngoingBids) {
         setTotalPortalBids(stats.totalPortalOngoingBids);
       }
+      if (stats?.portalOrigin) {
+        setPortalOrigin(stats.portalOrigin);
+      }
     });
     return () => unsubscribe();
   }, []);
@@ -215,6 +221,7 @@ const MainAppContent: React.FC = () => {
       if (res.totalPortalBids) {
         setTotalPortalBids(res.totalPortalBids);
       }
+      setPortalOrigin(res.portalOrigin);
     } catch {
       setBids(GeMLiveSyncService.getLiveBids());
     } finally {
@@ -231,6 +238,7 @@ const MainAppContent: React.FC = () => {
       if (cached.totalPortalBids > 0) {
         setTotalPortalBids((prev) => (prev > 0 ? prev : cached.totalPortalBids));
       }
+      setPortalOrigin(cached.portalOrigin);
     });
     const task = InteractionManager.runAfterInteractions(() => {
       void loadData();
@@ -592,6 +600,7 @@ const MainAppContent: React.FC = () => {
             <HomeScreen
               bids={bids}
               totalPortalBids={totalPortalBids}
+              usingGlobalFallback={portalOrigin === 'bidplus-global.gem.gov.in'}
               onNavigateTab={handleHomeNavigate}
               onSelectBid={handleSelectBid}
               onOpenMyWork={handleOpenMyWork}

@@ -165,6 +165,9 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
   const [liveStats, setLiveStats] = useState<GeMPortalLiveStats>(GeMLiveSyncService.getLiveStats());
   const [queryBids, setQueryBids] = useState<DeconstructedBidDoc[] | null>(null);
   const [queryTotal, setQueryTotal] = useState<number>(0);
+  const [queryPortalOrigin, setQueryPortalOrigin] = useState<
+    'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in' | null
+  >(null);
   const [lastPageFetched, setLastPageFetched] = useState<number>(3);
   const [hasMore, setHasMore] = useState<boolean>(true);
   const [isQuerying, setIsQuerying] = useState<boolean>(false);
@@ -278,6 +281,7 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
         }
 
         setQueryTotal(isRailwaysKeywordNarrow ? 0 : res.total);
+        setQueryPortalOrigin(res.portalOrigin);
         setLastPageFetched(res.lastPageFetched);
         setHasMore(res.hasMore);
         setQueryBids((prev) => {
@@ -304,6 +308,7 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
       requestIdRef.current += 1;
       isLoadingMoreRef.current = false;
       setQueryBids(null);
+      setQueryPortalOrigin(null);
       setQueryError(null);
       setLoadMoreError(null);
       setLastPageFetched(3); // Initial App sync fetches pages 1-3 (30 latest tenders)
@@ -312,6 +317,7 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
     }
     setQueryBids([]);
     setQueryTotal(0);
+    setQueryPortalOrigin(null);
     runPortalBatch(1, false);
   }, [filterKey, isDefaultOngoingView, runPortalBatch]);
 
@@ -348,6 +354,10 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
 
   const activeTotalCount =
     queryBids !== null ? queryTotal : isDefaultOngoingView ? liveStats.totalPortalOngoingBids : 0;
+  const activePortalOrigin =
+    queryBids !== null && queryPortalOrigin ? queryPortalOrigin : liveStats.portalOrigin;
+  const isGlobalFallback =
+    activePortalOrigin === 'bidplus-global.gem.gov.in' && displayedBids.length > 0;
   const effectiveHasMore =
     hasMore && (activeTotalCount === 0 || displayedBids.length < activeTotalCount);
 
@@ -665,6 +675,13 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
             ? 'live reverse auctions'
             : 'live tenders';
 
+  const globalTabNoun =
+    activeStatusTab === 'Closed'
+      ? 'global concluded bids'
+      : activeStatusTab === 'Cancelled'
+        ? 'global cancelled tenders'
+        : 'global tenders';
+
   const headerTitle =
     activeStatusTab === 'Railways'
       ? 'Railways Tenders'
@@ -691,12 +708,19 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
               {headerTitle}
             </Text>
             <View style={styles.liveCountRow}>
-              <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
+              <View
+                style={[
+                  styles.liveDot,
+                  { backgroundColor: isGlobalFallback ? colors.warning : colors.success },
+                ]}
+              />
               <Text style={[styles.liveCountText, { color: colors.textSecondary }]} numberOfLines={1}>
                 {isRailwaysKeywordNarrow
                   ? `${displayedBids.length.toLocaleString('en-IN')} matched · ${(lastPageFetched * 10).toLocaleString('en-IN')} scanned`
                   : activeTotalCount > 0
-                    ? `${activeTotalCount.toLocaleString('en-IN')} ${tabNoun}${isSyncing || isQuerying ? ' · Refreshing…' : ''}`
+                    ? isGlobalFallback
+                      ? `${activeTotalCount.toLocaleString('en-IN')} ${globalTabNoun} · National feed needs browser verification`
+                      : `${activeTotalCount.toLocaleString('en-IN')} ${tabNoun}${isSyncing || isQuerying ? ' · Refreshing…' : ''}`
                     : isSyncing || isQuerying
                       ? 'Refreshing live bids…'
                       : 'Live direct GeM feed'}
@@ -832,6 +856,51 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
                 </Pressable>
               </View>
             </View>
+          ) : isGlobalFallback ? (
+            <View
+              style={[
+                styles.railwaysCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.borderSubtle,
+                  borderLeftColor: colors.warning,
+                },
+              ]}
+            >
+              <View style={styles.railwaysHeaderRow}>
+                <View style={[styles.railwaysIconBox, { backgroundColor: colors.warningTint }]}>
+                  <Text style={[styles.globalNoticeIcon, { color: colors.warning }]}>↗</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.railwaysTitle, { color: colors.textPrimary }]}>
+                    Showing Public Global Tenders Only
+                  </Text>
+                  <Text style={[styles.railwaysSub, { color: colors.textSecondary }]}>
+                    Showing {activeTotalCount.toLocaleString('en-IN')} live {globalTabNoun} from
+                    bidplus-global.gem.gov.in. India&apos;s full national tenders feed on
+                    bidplus.gem.gov.in currently requires browser verification.
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() =>
+                  void Linking.openURL('https://bidplus.gem.gov.in/all-bids').catch(() => undefined)
+                }
+                style={({ pressed }) => [
+                  styles.railwaysPriBtn,
+                  {
+                    minHeight: 44,
+                    backgroundColor: colors.primary,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+                accessibilityLabel="Open all national bids on bidplus.gem.gov.in"
+              >
+                <Text style={[styles.railwaysPriBtnText, { color: colors.textInverse }]}>
+                  Open All National Bids on bidplus.gem.gov.in ↗
+                </Text>
+              </Pressable>
+            </View>
           ) : null
         }
         refreshControl={
@@ -865,12 +934,31 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
                 <Text style={[styles.footerStatusText, { color: colors.textMuted }]}>
                   {isRailwaysKeywordNarrow
                     ? `Loaded ${displayedBids.length.toLocaleString('en-IN')} matching Railways tenders`
-                    : `Loaded ${displayedBids.length.toLocaleString('en-IN')} of ${activeTotalCount.toLocaleString('en-IN')} ${tabNoun}`}
+                    : isGlobalFallback
+                      ? `Loaded ${displayedBids.length.toLocaleString('en-IN')} of ${activeTotalCount.toLocaleString('en-IN')} ${globalTabNoun} (bidplus-global.gem.gov.in)`
+                      : `Loaded ${displayedBids.length.toLocaleString('en-IN')} of ${activeTotalCount.toLocaleString('en-IN')} ${tabNoun}`}
                 </Text>
                 <SecondaryButton
                   label={isRailwaysKeywordNarrow ? 'Scan More Railways Bids' : 'Load 30 More from GeM'}
                   onPress={handleLoadMore}
                   style={{ marginTop: 8 }}
+                />
+              </View>
+            ) : isGlobalFallback ? (
+              <View style={styles.loadMoreWrap}>
+                <Text style={[styles.footerStatusText, { color: colors.textMuted }]}>
+                  All {displayedBids.length.toLocaleString('en-IN')} public {globalTabNoun} loaded
+                  from bidplus-global.gem.gov.in. Open bidplus.gem.gov.in for the full national
+                  feed.
+                </Text>
+                <SecondaryButton
+                  label="Open Full National Bids on GeM ↗"
+                  onPress={() =>
+                    void Linking.openURL('https://bidplus.gem.gov.in/all-bids').catch(
+                      () => undefined
+                    )
+                  }
+                  style={{ marginTop: 10 }}
                 />
               </View>
             ) : (
@@ -1094,6 +1182,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  globalNoticeIcon: {
+    fontSize: 16,
+    fontWeight: '700',
   },
   railwaysTitle: {
     fontSize: 14.5,

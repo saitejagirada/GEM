@@ -152,4 +152,28 @@ describe('GeMLiveSyncService', () => {
       GeMLiveSyncService.queryLivePortal = origQuery;
     }
   });
+
+  it('tracks bidplus-global.gem.gov.in fallback origin in syncFromPortal and live stats', async () => {
+    const origBatch = GeMLiveSyncService.queryLivePortalBatch;
+    try {
+      GeMLiveSyncService.clearLiveCatalogForTests();
+      GeMLiveSyncService.queryLivePortalBatch = async () => ({
+        bids: [makeBid({ bidNumber: 'GEM/2026/B/8312012', title: 'Near Infrared Spectrometer NIRS' })],
+        total: 34,
+        page: 1,
+        lastPageFetched: 1,
+        hasMore: true,
+        portalOrigin: 'bidplus-global.gem.gov.in',
+      });
+
+      const syncRes = await GeMLiveSyncService.syncFromPortal(1);
+      assert.equal(syncRes.success, true);
+      assert.equal(syncRes.totalPortalBids, 34);
+      assert.equal(syncRes.portalOrigin, 'bidplus-global.gem.gov.in');
+      assert.equal(GeMLiveSyncService.getLiveStats().portalOrigin, 'bidplus-global.gem.gov.in');
+    } finally {
+      GeMLiveSyncService.queryLivePortalBatch = origBatch;
+      GeMLiveSyncService.clearLiveCatalogForTests();
+    }
+  });
 });

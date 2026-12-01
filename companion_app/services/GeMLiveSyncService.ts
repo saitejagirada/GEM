@@ -112,6 +112,7 @@ export interface GeMPortalLiveStats {
   cancelledBidsCount: number;
   lastSyncedTimestamp: string;
   dataSource: 'LIVE_GEM_PORTAL' | 'EMPTY';
+  portalOrigin: 'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in';
 }
 
 export type LiveSyncListener = (bids: DeconstructedBidDoc[], stats: GeMPortalLiveStats) => void;
@@ -185,6 +186,7 @@ export class GeMLiveSyncService {
   private static listeners: Set<LiveSyncListener> = new Set();
   private static lastSyncTime = '';
   private static totalPortalOngoingCount = 0;
+  private static activePortalOrigin: 'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in' = 'bidplus.gem.gov.in';
   private static isSyncingInProgress = false;
   private static cachedSession: PortalSession | null = null;
   private static sessionPromise: Promise<PortalSession> | null = null;
@@ -205,6 +207,7 @@ export class GeMLiveSyncService {
   public static clearLiveCatalogForTests(): void {
     this.liveCatalog = [];
     this.totalPortalOngoingCount = 0;
+    this.activePortalOrigin = 'bidplus.gem.gov.in';
     this.cacheHydrated = false;
   }
 
@@ -232,6 +235,7 @@ export class GeMLiveSyncService {
   public static async hydrateCachedBids(): Promise<{
     bids: DeconstructedBidDoc[];
     totalPortalBids: number;
+    portalOrigin: 'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in';
     fromCache: boolean;
   }> {
     if (this.liveCatalog.length > 0) {
@@ -239,27 +243,29 @@ export class GeMLiveSyncService {
       return {
         bids: [...this.liveCatalog],
         totalPortalBids: this.totalPortalOngoingCount,
+        portalOrigin: this.activePortalOrigin,
         fromCache: false,
       };
     }
     if (this.cacheHydrated) {
-      return { bids: [], totalPortalBids: 0, fromCache: false };
+      return { bids: [], totalPortalBids: 0, portalOrigin: this.activePortalOrigin, fromCache: false };
     }
     this.cacheHydrated = true;
 
     const storage = await this.getCacheStorage();
-    if (!storage) return { bids: [], totalPortalBids: 0, fromCache: false };
+    if (!storage) return { bids: [], totalPortalBids: 0, portalOrigin: this.activePortalOrigin, fromCache: false };
 
     try {
       const raw = await storage.getItem(LIVE_BIDS_CACHE_KEY);
-      if (!raw) return { bids: [], totalPortalBids: 0, fromCache: false };
+      if (!raw) return { bids: [], totalPortalBids: 0, portalOrigin: this.activePortalOrigin, fromCache: false };
       const parsed = JSON.parse(raw) as {
         bids?: DeconstructedBidDoc[];
         totalPortalBids?: number;
+        portalOrigin?: 'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in';
         savedAtUtc?: string;
       };
       if (!Array.isArray(parsed?.bids) || parsed.bids.length === 0) {
-        return { bids: [], totalPortalBids: 0, fromCache: false };
+        return { bids: [], totalPortalBids: 0, portalOrigin: this.activePortalOrigin, fromCache: false };
       }
 
       const now = new Date();
@@ -272,7 +278,7 @@ export class GeMLiveSyncService {
         }
       }
       if (stillOpen.length === 0) {
-        return { bids: [], totalPortalBids: 0, fromCache: false };
+        return { bids: [], totalPortalBids: 0, portalOrigin: this.activePortalOrigin, fromCache: false };
       }
 
       if (this.liveCatalog.length === 0) {
@@ -281,6 +287,10 @@ export class GeMLiveSyncService {
           typeof parsed.totalPortalBids === 'number' && parsed.totalPortalBids > 0
             ? parsed.totalPortalBids
             : this.liveCatalog.length;
+        this.activePortalOrigin =
+          parsed.portalOrigin === 'bidplus-global.gem.gov.in'
+            ? 'bidplus-global.gem.gov.in'
+            : 'bidplus.gem.gov.in';
         this.lastSyncTime = typeof parsed.savedAtUtc === 'string' ? parsed.savedAtUtc : '';
         this.notifyListeners();
       }
@@ -288,10 +298,11 @@ export class GeMLiveSyncService {
       return {
         bids: [...this.liveCatalog],
         totalPortalBids: this.totalPortalOngoingCount,
+        portalOrigin: this.activePortalOrigin,
         fromCache: true,
       };
     } catch {
-      return { bids: [], totalPortalBids: 0, fromCache: false };
+      return { bids: [], totalPortalBids: 0, portalOrigin: this.activePortalOrigin, fromCache: false };
     }
   }
 
@@ -303,6 +314,7 @@ export class GeMLiveSyncService {
       const payload = {
         savedAtUtc: this.lastSyncTime || new Date().toISOString(),
         totalPortalBids: this.totalPortalOngoingCount,
+        portalOrigin: this.activePortalOrigin,
         bids: this.liveCatalog.slice(0, MAX_CACHED_LIVE_BIDS),
       };
       await storage.setItem(LIVE_BIDS_CACHE_KEY, JSON.stringify(payload));
@@ -382,6 +394,7 @@ export class GeMLiveSyncService {
       cancelledBidsCount: cancelled,
       lastSyncedTimestamp: this.lastSyncTime,
       dataSource: this.liveCatalog.length > 0 ? 'LIVE_GEM_PORTAL' : 'EMPTY',
+      portalOrigin: this.activePortalOrigin,
     };
   }
 
@@ -1121,6 +1134,7 @@ export class GeMLiveSyncService {
     syncedCount: number;
     ongoingCount: number;
     totalPortalBids: number;
+    portalOrigin: 'bidplus.gem.gov.in' | 'bidplus-global.gem.gov.in';
     error?: string;
   }> {
     if (this.isSyncingInProgress) {
@@ -1130,6 +1144,7 @@ export class GeMLiveSyncService {
         syncedCount: stats.syncedLocalBidsCount,
         ongoingCount: stats.ongoingBidsCount,
         totalPortalBids: stats.totalPortalOngoingBids,
+        portalOrigin: stats.portalOrigin,
       };
     }
 
@@ -1159,6 +1174,7 @@ export class GeMLiveSyncService {
 
       this.liveCatalog = Array.from(deduped.values());
       this.totalPortalOngoingCount = batch.total || this.liveCatalog.length;
+      this.activePortalOrigin = batch.portalOrigin;
       this.lastSyncTime = new Date().toISOString();
       this.notifyListeners();
       void this.persistLiveBidsCache();
@@ -1169,6 +1185,7 @@ export class GeMLiveSyncService {
         syncedCount: stats.syncedLocalBidsCount,
         ongoingCount: stats.ongoingBidsCount,
         totalPortalBids: stats.totalPortalOngoingBids,
+        portalOrigin: stats.portalOrigin,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to reach the GeM public bid feed';
@@ -1177,6 +1194,7 @@ export class GeMLiveSyncService {
         syncedCount: this.liveCatalog.length,
         ongoingCount: this.getLiveStats().ongoingBidsCount,
         totalPortalBids: this.totalPortalOngoingCount,
+        portalOrigin: this.activePortalOrigin,
         error: message,
       };
     } finally {

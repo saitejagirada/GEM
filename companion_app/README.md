@@ -1,68 +1,50 @@
-# GeM Mobile Companion App
+# Government Tenders & Services (`companion_app`)
 
-> A mobile-first companion application for the Government e-Marketplace (GeM): public discovery, response preparation, and an explicit handoff to the official portal.
+React Native (`0.74`) + Expo (`51`) + TypeScript mobile client for Android and iOS (`com.govttenders.services`).
 
-## Key Modules Implemented
+See the root [README.md](../README.md) for the full project overview and live GeM feed status.
 
-1. **Live public discovery** (`services/GeMLiveSyncService.ts`):
-   - Reads the current public GeM bid listing without seeding demo rows or inventing commercial fields.
-   - Shows public reverse-auction records without simulating L1, rank, quotes, or bid placement.
-2. **Document preparation** (`screens/MyWorkScreen.tsx`):
-   - Bid-linked local folders, file picker, checklist review, and storage state.
-   - Keeps business documents on the device until the user chooses to continue on GeM.
-   - Optional bid-PDF details scan runs on the device only, stores a small extracted summary, and deletes its temporary PDF copy.
-   - Opens official bid PDFs in the large native in-app viewer instead of sending read-only document viewing to Chrome.
-   - Shows verified specification, BOQ, or corrigendum attachments in the same viewer when GeM supplies separate official URLs.
-3. **Official portal workspace** (`screens/OfficialPortalScreen.tsx`):
-   - Opens official GeM login and authenticated workspace handoff through the device browser.
-   - Keeps credentials, OTPs, cookies, private history, and final submission inside GeM.
+## Architecture Principles
 
-## Public live bids and document preparation
+- **Direct `Phone ↔ GeM`:** Talks directly to public `*.gem.gov.in` endpoints with zero custom backend server required.
+- **Honest Data Only:** Never displays mock or hardcoded tenders; never fabricates commercial fields missing from official feeds or PDFs.
+- **Zero Credentials Stored:** Never asks for or stores GeM logins, OTPs, or session cookies. Authenticated actions always open verified `*.gem.gov.in` URLs in the device browser.
+- **On-Device Privacy:** Company vault documents, business profiles, bookmarks, and PDF scans stay strictly on the user's device.
 
-The app now starts from the current public GeM bid listing and a preparation workspace opened from Home or More:
+## Folder Structure
 
-- Live public bid rows fetched from GeM's public listing endpoint.
-- No seeded bid portfolio, invented deadlines, guessed values, or fake eligibility verdicts.
-- Bid-linked document preparation using the device document picker.
-- A checklist only when requirements are actually present in the record; otherwise the UI directs the user to the official bid document.
-- Explicit handoff to the official GeM bid page for login, MFA, upload, and final submission.
-- Read-only bid-document viewing stays inside the app; the separate official GeM handoff remains external for login, MFA, upload, and submission.
-- The public feed currently exposes the main bid PDF but not separate specification/corrigendum URLs for every record. The viewer does not invent those links; when GeM publishes them, they can be shown as tabs in the same window.
-- The PDF details scanner is user-triggered and bounded to 12 MB; it reads a PDF text layer locally and does not send documents to a server.
+```text
+companion_app/
+├── App.tsx          # Root 5-tab navigation shell & modal routing
+├── app.json         # Expo config, app icons, Android/iOS identifiers
+├── screens/         # Home, Marketplace, Bids, Auctions, Inspector, Vault, Profile
+├── components/      # Reusable cards, PDF/ATC/Shield panels, error boundary
+├── services/        # GeM live clients, PDF extractor, Radar, Vault, Document opener
+├── theme/           # Design tokens, Light/Dark theme, EN/Hindi localization
+├── utils/           # Hard HTTP timeouts, network probes, INR/date formatters
+└── tests/           # 38 unit test suites (193 tests via node:test)
+```
 
-The app does not store GeM credentials, OTPs, session cookies, private bid history, or claim that a local attachment was uploaded.
+## Commands
 
-## Phase 2: Persistent Local Preparation
+```bash
+npm install --legacy-peer-deps
 
-Phase 2 keeps the productivity layer useful after the app is closed:
+npm run typecheck   # Strict TypeScript check
+npm test            # Run all 193 unit tests
+npm start           # Start Metro dev server
+```
 
-- Selected files are copied into the app-private document directory when native storage is available.
-- File metadata and bid links are persisted locally with AsyncStorage.
-- Preparation files remain linked to the selected live bid on this device.
-- The workspace labels each file as saved on device or session-only, so storage failures are visible.
-- Users can remove individual files or clear all local preparation copies from My Work.
+### Verify Production Bundles
 
-This is still a preparation workspace, not an official GeM account mirror or upload channel. Local files are not encrypted by this feature and should be handled as sensitive business documents; credentials, OTPs, and session cookies are never stored.
+```bash
+npx expo export:embed --entry-file index.js --platform android --dev false --bundle-output /tmp/gem-a.bundle --assets-dest /tmp/gem-a-assets
+npx expo export:embed --entry-file index.js --platform ios --dev false --bundle-output /tmp/gem-i.bundle --assets-dest /tmp/gem-i-assets
+```
 
-## Official GeM Handoff
+## More Docs
 
-The companion provides a controlled bridge to the real GeM workflow:
-
-- My Work records which bid and local documents were prepared when the user opens the official GeM portal.
-- The user completes GeM login, MFA, document upload, and final submission in the official portal.
-- The handoff record only records that the official bid page was opened; it does not verify submission.
-
-Direct authenticated GeM uploads remain behind an approved GeM API/SSO integration contract. The app does not automate MFA, capture portal cookies, replay browser sessions, or claim that a document reached GeM.
-
-## Phase 4: Official-style visual system
-
-The UI uses a compact, information-first visual language aligned with the public GeM portal:
-
-- Government blue, neutral grey surfaces, tricolor micro-accent, and restrained status colors.
-- Square-edged cards, compact controls, dense metadata, and plain text labels instead of emoji-heavy dashboard decoration.
-- Clear separation between public feed data, local preparation state, and official account actions.
-
-## Documentation References
-
-* Full PRD: [`docs/gem_mobile_companion_prd.md`](../docs/gem_mobile_companion_prd.md)
-* Technical Architecture & Wireframes: [`docs/gem_mobile_companion_architecture.md`](../docs/gem_mobile_companion_architecture.md)
+- [System Design](../SYSTEM_DESIGN.md)
+- [API Reference](../API.md)
+- [Deployment & Release Guide](../DEPLOYMENT.md)
+- [Privacy Policy](../PRIVACY_POLICY.md)
