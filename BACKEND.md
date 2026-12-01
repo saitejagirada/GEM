@@ -32,6 +32,8 @@ In production, `companion_app/` runs **100% standalone** with no custom backend 
 | `@gem-mobile-companion/official-handoffs-v1` | `WorkspaceStorage` | Timestamped audit log of official `*.gem.gov.in` handoff opens per bid number. |
 | `@gem-mobile-companion/bid-checklist-ticks-v1` | `WorkspaceStorage` | Manual checklist completion ticks per bid number. |
 | `@gem-mobile-companion/service-sellers-v1:{id}` | `GeMServicesClient` | Fallback cache for registered service providers when filesystem storage is unavailable. |
+| `@gem-mobile-companion/live-bids-cache-v1` | `GeMLiveSyncService` | Last 30 live ongoing bids + portal total count for instant weak-network startup (reconciled against closing UTC timestamps). |
+| `@gem-mobile-companion/vault-biometric-lock-v1` | `VaultSecurityService` | Opt-in biometric lock toggle (`true`/`false`, default `false`) protecting the on-device Company Vault. |
 | `@gem-mobile-companion/ui-color-mode-v1` | `ThemeContext` | Persisted `light` / `dark` preference. |
 | `@gem-mobile-companion/ui-font-scale-v2` | `ThemeContext` | Persisted `small` (`0.9×`), `medium` (`1.0×`, default), or `large` (`1.15×`) text scale. |
 | `@gem-mobile-companion/ui-language-v1` | `LanguageAndGlossaryService` | Persisted UI language (`en` or `hi` हिन्दी). |

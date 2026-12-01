@@ -696,8 +696,10 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
                 {isRailwaysKeywordNarrow
                   ? `${displayedBids.length.toLocaleString('en-IN')} matched · ${(lastPageFetched * 10).toLocaleString('en-IN')} scanned`
                   : activeTotalCount > 0
-                    ? `${activeTotalCount.toLocaleString('en-IN')} ${tabNoun}`
-                    : 'Live direct GeM feed'}
+                    ? `${activeTotalCount.toLocaleString('en-IN')} ${tabNoun}${isSyncing || isQuerying ? ' · Refreshing…' : ''}`
+                    : isSyncing || isQuerying
+                      ? 'Refreshing live bids…'
+                      : 'Live direct GeM feed'}
               </Text>
             </View>
           </View>

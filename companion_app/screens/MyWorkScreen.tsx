@@ -36,7 +36,7 @@ import type {
   UserAgentProfile,
   WorkspaceDocument,
 } from '../types/index';
-import { CompactChip, SegmentedTabs } from '../components/SharedUI';
+import { CompactChip, PrimaryButton, SegmentedTabs } from '../components/SharedUI';
 import { AppIcon } from '../components/AppIcons';
 import { BusinessProfileModal } from '../components/BusinessProfileModal';
 import { BusinessProfileService } from '../services/BusinessProfileService';
@@ -59,6 +59,10 @@ import {
 } from '../services/LocalPdfScanner';
 import { WorkspaceService } from '../services/WorkspaceService';
 import { WorkspaceStorage } from '../services/WorkspaceStorage';
+import {
+  VaultSecurityService,
+  type VaultBiometricStatus,
+} from '../services/VaultSecurityService';
 import { formatDateSafe } from '../utils/formatters';
 import { BidDocumentViewer } from './BidDocumentViewer';
 
@@ -100,6 +104,88 @@ export const MyWorkScreen: React.FC<MyWorkScreenProps> = ({
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
+
+  // Opt-in Biometric Lock for Company Vault
+  const [vaultLockEnabled, setVaultLockEnabled] = useState(false);
+  const [vaultUnlocked, setVaultUnlocked] = useState(true);
+  const [biometricStatus, setBiometricStatus] = useState<VaultBiometricStatus>({
+    supported: false,
+    enrolled: false,
+    label: 'Biometrics / Device PIN',
+  });
+  const [isAuthenticatingVault, setIsAuthenticatingVault] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      VaultSecurityService.isLockEnabled(),
+      VaultSecurityService.getBiometricStatus(),
+    ])
+      .then(([enabled, bioStatus]) => {
+        if (!active) return;
+        setVaultLockEnabled(enabled);
+        setVaultUnlocked(!enabled);
+        setBiometricStatus(bioStatus);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleUnlockVault = useCallback(async () => {
+    if (isAuthenticatingVault) return;
+    setIsAuthenticatingVault(true);
+    try {
+      const res = await VaultSecurityService.authenticateVault(
+        'Unlock Company Document Vault'
+      );
+      if (res.ok) {
+        setVaultUnlocked(true);
+      } else if (res.error) {
+        Alert.alert('Vault Locked', res.error);
+      }
+    } finally {
+      setIsAuthenticatingVault(false);
+    }
+  }, [isAuthenticatingVault]);
+
+  const handleToggleVaultLock = useCallback(async () => {
+    if (vaultLockEnabled) {
+      const verify = await VaultSecurityService.authenticateVault(
+        'Confirm identity to turn off Vault Lock'
+      );
+      if (!verify.ok) {
+        if (verify.error) Alert.alert('Verification Required', verify.error);
+        return;
+      }
+      await VaultSecurityService.setLockEnabled(false);
+      setVaultLockEnabled(false);
+      setVaultUnlocked(true);
+      return;
+    }
+
+    const bio = await VaultSecurityService.getBiometricStatus();
+    setBiometricStatus(bio);
+    if (!bio.supported || !bio.enrolled) {
+      Alert.alert(
+        'Biometrics Not Configured',
+        'Set up Fingerprint, Face Unlock, or a Screen Lock in your phone Settings before enabling Company Vault Lock.'
+      );
+      return;
+    }
+
+    const verify = await VaultSecurityService.authenticateVault(
+      'Verify to enable Company Vault Lock'
+    );
+    if (!verify.ok) {
+      if (verify.error) Alert.alert('Could Not Enable Lock', verify.error);
+      return;
+    }
+    await VaultSecurityService.setLockEnabled(true);
+    setVaultLockEnabled(true);
+    setVaultUnlocked(true);
+  }, [vaultLockEnabled]);
 
   // Scanned PDF state for the currently selected bid (ensures Railway / RA / searched bids always have real checklists)
   const [bidScan, setBidScan] = useState<LocalPdfScanResult | null>(null);
@@ -1174,9 +1260,83 @@ export const MyWorkScreen: React.FC<MyWorkScreenProps> = ({
               </View>
             ) : null}
           </>
+        ) : vaultLockEnabled && !vaultUnlocked ? (
+          /* TAB 2 LOCKED STATE: Biometric Shield before revealing GST/PAN/Udyam/Turnover docs */
+          <View
+            style={[
+              styles.card,
+              styles.vaultLockedCard,
+              { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+            ]}
+          >
+            <View style={[styles.vaultLockBadge, { backgroundColor: colors.primaryTint }]}>
+              <AppIcon name="document" color={colors.primary} size={26} />
+            </View>
+            <Text style={[styles.vaultLockedTitle, { color: colors.textPrimary }]}>
+              Company Vault is Locked
+            </Text>
+            <Text style={[styles.vaultLockedSub, { color: colors.textSecondary }]}>
+              Verify with {biometricStatus.label} to view your private Business Profile, GST, PAN,
+              Udyam, CA Turnover, and saved compliance PDFs.
+            </Text>
+            <PrimaryButton
+              label={
+                isAuthenticatingVault
+                  ? 'Verifying…'
+                  : `Unlock with ${biometricStatus.label}`
+              }
+              onPress={() => void handleUnlockVault()}
+              style={{ width: '100%', marginTop: 14 }}
+            />
+          </View>
         ) : (
           /* TAB 2: UNIFIED COMPANY VAULT (Business Profile + Smart 7-Slot Document Vault) */
           <>
+            {/* 0. Opt-In Biometric Vault Lock Row */}
+            <View
+              style={[
+                styles.card,
+                styles.vaultSecurityRow,
+                { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.vaultSecurityTitle, { color: colors.textPrimary }]}>
+                  Biometric Vault Lock
+                </Text>
+                <Text style={[styles.vaultSecuritySub, { color: colors.textSecondary }]}>
+                  {vaultLockEnabled
+                    ? `Protected with ${biometricStatus.label} on this device`
+                    : `Optional ${biometricStatus.label} lock for GST, PAN & CA docs`}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => void handleToggleVaultLock()}
+                unstable_pressDelay={0}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.vaultTogglePill,
+                  {
+                    backgroundColor: vaultLockEnabled ? colors.primary : colors.surfaceSubtle,
+                    borderColor: vaultLockEnabled ? colors.primary : colors.border,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: vaultLockEnabled }}
+                accessibilityLabel="Toggle biometric vault lock"
+              >
+                <Text
+                  style={[
+                    styles.vaultToggleText,
+                    { color: vaultLockEnabled ? colors.textInverse : colors.textSecondary },
+                  ]}
+                >
+                  {vaultLockEnabled ? 'ON' : 'OFF'}
+                </Text>
+              </Pressable>
+            </View>
+
             {/* 1. Unified Business Profile Card */}
             <View style={styles.sectionBlock}>
               <View style={styles.sectionEyebrowRow}>
@@ -2151,5 +2311,58 @@ const styles = StyleSheet.create({
     minHeight: 46,
     fontSize: 14.5,
     marginBottom: 16,
+  },
+  vaultLockedCard: {
+    padding: 24,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  vaultLockBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  vaultLockedTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  vaultLockedSub: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  vaultSecurityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 14,
+    gap: 12,
+  },
+  vaultSecurityTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  vaultSecuritySub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  vaultTogglePill: {
+    minWidth: 52,
+    minHeight: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  vaultToggleText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

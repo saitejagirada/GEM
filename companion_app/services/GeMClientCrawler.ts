@@ -17,6 +17,7 @@
  */
 
 import type { MarketplaceItem } from './MarketplaceService.ts';
+import { fetchWithHardTimeout } from '../utils/httpTimeout.ts';
 
 export interface GeMSubcategoryConfig {
   id: string;
@@ -494,47 +495,13 @@ export class GeMClientCrawler {
    * Prefers GeM's lightweight native JSON endpoint (`?_xhr=1`) and resolves redirecting alias slugs
    * to their canonical `browse_node.url` so Page 2+ never loops back to Page 1.
    */
-  /**
-   * Fetches an HTTP response and reads its full body text under a single hard timeout.
-   * Covers both header resolution AND `resp.text()` streaming so stalled Android OkHttp
-   * chunked responses from mkp.gem.gov.in can never hang pagination indefinitely.
-   */
   private static async fetchTextWithTimeout(
     url: string,
     headers: Record<string, string>,
     timeoutMs: number
   ): Promise<{ ok: boolean; status: number; contentType: string; text: string }> {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        try {
-          controller.abort();
-        } catch {
-          // Ignore abort errors
-        }
-        reject(new Error(`GeM request timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-    });
-
-    try {
-      const result = await Promise.race([
-        (async () => {
-          const resp = await fetch(url, {
-            method: 'GET',
-            headers,
-            signal: controller.signal,
-          });
-          const contentType = resp.headers?.get?.('content-type') || '';
-          const text = resp.ok ? await resp.text() : '';
-          return { ok: resp.ok, status: resp.status, contentType, text };
-        })(),
-        timeoutPromise,
-      ]);
-      return result;
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    const res = await fetchWithHardTimeout(url, { method: 'GET', headers }, timeoutMs);
+    return { ok: res.ok, status: res.status, contentType: res.contentType, text: res.text };
   }
 
   public static async fetchCategoryPage(

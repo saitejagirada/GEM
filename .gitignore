@@ -59,6 +59,13 @@ backend/uploads/
 # Docker 数据
 /data/
 
+# Local mobile build artifacts
+*.apk
+*.aab
+*.ipa
+gem_apk_download/
+build_artifacts/
+
 # Android build and local properties
 .gradle/
 **/android/.gradle/

@@ -11,6 +11,8 @@
  *   GET https://mkp.gem.gov.in/pub/api/service_catalogs/{service_id}/get_seller_list?page=1
  */
 
+import { fetchWithHardTimeout } from '../utils/httpTimeout.ts';
+
 const MKP_ORIGIN = 'https://mkp.gem.gov.in';
 const SERVICE_USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
@@ -287,23 +289,22 @@ export function stripHtmlToPlainText(html?: string | null): string {
 }
 
 async function fetchJsonWithTimeout<T>(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'User-Agent': SERVICE_USER_AGENT,
-        Accept: 'application/json',
+    const res = await fetchWithHardTimeout(
+      url,
+      {
+        method: 'GET',
+        headers: {
+          'User-Agent': SERVICE_USER_AGENT,
+          Accept: 'application/json',
+        },
       },
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+      timeoutMs
+    );
+    if (!res.ok || !res.text) return null;
+    return JSON.parse(res.text) as T;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

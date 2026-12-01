@@ -13,6 +13,10 @@
 
 import type { BidDocType, BidLifecycleStatus, DeconstructedBidDoc, OfficialBidDocument } from '../types/index.ts';
 import { markNetworkOnline } from '../utils/network.ts';
+import { fetchWithHardTimeout } from '../utils/httpTimeout.ts';
+
+const LIVE_BIDS_CACHE_KEY = '@gem-mobile-companion/live-bids-cache-v1';
+const MAX_CACHED_LIVE_BIDS = 30;
 
 const NATIONAL_PORTAL_ORIGIN = 'https://bidplus.gem.gov.in';
 const NATIONAL_BIDS_PAGE = `${NATIONAL_PORTAL_ORIGIN}/all-bids`;
@@ -185,6 +189,127 @@ export class GeMLiveSyncService {
   private static cachedSession: PortalSession | null = null;
   private static sessionPromise: Promise<PortalSession> | null = null;
   private static otherDetailsCache: Map<string, GeMBidOtherDetails> = new Map();
+  private static cacheHydrated = false;
+  private static cacheStorageOverride: {
+    getItem(key: string): Promise<string | null>;
+    setItem(key: string, value: string): Promise<void>;
+  } | null = null;
+
+  public static setCacheStorageAdapterForTests(
+    adapter: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> } | null
+  ): void {
+    this.cacheStorageOverride = adapter;
+    this.cacheHydrated = false;
+  }
+
+  public static clearLiveCatalogForTests(): void {
+    this.liveCatalog = [];
+    this.totalPortalOngoingCount = 0;
+    this.cacheHydrated = false;
+  }
+
+  private static async getCacheStorage(): Promise<{
+    getItem(key: string): Promise<string | null>;
+    setItem(key: string, value: string): Promise<void>;
+  } | null> {
+    if (this.cacheStorageOverride) return this.cacheStorageOverride;
+    try {
+      const mod = await import('@react-native-async-storage/async-storage');
+      return (mod.default || mod) as unknown as {
+        getItem(key: string): Promise<string | null>;
+        setItem(key: string, value: string): Promise<void>;
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Hydrates the most recently synced 30 live bids from on-device AsyncStorage
+   * so Home & Bids open instantaneously on weak 4G/5G while live sync runs.
+   * Reconciles closing timestamps so expired bids never appear as Ongoing.
+   */
+  public static async hydrateCachedBids(): Promise<{
+    bids: DeconstructedBidDoc[];
+    totalPortalBids: number;
+    fromCache: boolean;
+  }> {
+    if (this.liveCatalog.length > 0) {
+      this.reconcileCatalog();
+      return {
+        bids: [...this.liveCatalog],
+        totalPortalBids: this.totalPortalOngoingCount,
+        fromCache: false,
+      };
+    }
+    if (this.cacheHydrated) {
+      return { bids: [], totalPortalBids: 0, fromCache: false };
+    }
+    this.cacheHydrated = true;
+
+    const storage = await this.getCacheStorage();
+    if (!storage) return { bids: [], totalPortalBids: 0, fromCache: false };
+
+    try {
+      const raw = await storage.getItem(LIVE_BIDS_CACHE_KEY);
+      if (!raw) return { bids: [], totalPortalBids: 0, fromCache: false };
+      const parsed = JSON.parse(raw) as {
+        bids?: DeconstructedBidDoc[];
+        totalPortalBids?: number;
+        savedAtUtc?: string;
+      };
+      if (!Array.isArray(parsed?.bids) || parsed.bids.length === 0) {
+        return { bids: [], totalPortalBids: 0, fromCache: false };
+      }
+
+      const now = new Date();
+      const stillOpen: DeconstructedBidDoc[] = [];
+      for (const bid of parsed.bids) {
+        if (!bid?.bidNumber) continue;
+        const status = this.computeLifecycleStatus(bid, now);
+        if (status === 'ONGOING' || status === 'BID_TO_RA') {
+          stillOpen.push({ ...bid, lifecycleStatus: status });
+        }
+      }
+      if (stillOpen.length === 0) {
+        return { bids: [], totalPortalBids: 0, fromCache: false };
+      }
+
+      if (this.liveCatalog.length === 0) {
+        this.liveCatalog = stillOpen.slice(0, MAX_CACHED_LIVE_BIDS);
+        this.totalPortalOngoingCount =
+          typeof parsed.totalPortalBids === 'number' && parsed.totalPortalBids > 0
+            ? parsed.totalPortalBids
+            : this.liveCatalog.length;
+        this.lastSyncTime = typeof parsed.savedAtUtc === 'string' ? parsed.savedAtUtc : '';
+        this.notifyListeners();
+      }
+
+      return {
+        bids: [...this.liveCatalog],
+        totalPortalBids: this.totalPortalOngoingCount,
+        fromCache: true,
+      };
+    } catch {
+      return { bids: [], totalPortalBids: 0, fromCache: false };
+    }
+  }
+
+  private static async persistLiveBidsCache(): Promise<void> {
+    if (this.liveCatalog.length === 0) return;
+    const storage = await this.getCacheStorage();
+    if (!storage) return;
+    try {
+      const payload = {
+        savedAtUtc: this.lastSyncTime || new Date().toISOString(),
+        totalPortalBids: this.totalPortalOngoingCount,
+        bids: this.liveCatalog.slice(0, MAX_CACHED_LIVE_BIDS),
+      };
+      await storage.setItem(LIVE_BIDS_CACHE_KEY, JSON.stringify(payload));
+    } catch {
+      // Non-fatal
+    }
+  }
 
   public static resetSessionForTests(): void {
     this.cachedSession = null;
@@ -497,24 +622,24 @@ export class GeMLiveSyncService {
     }
 
     this.sessionPromise = (async () => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), PUBLIC_FEED_TIMEOUT_MS);
       try {
-        const response = await fetch(NATIONAL_BIDS_PAGE, {
-          method: 'GET',
-          credentials: 'include',
-          headers: {
-            'User-Agent': MOBILE_USER_AGENT,
-            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        const response = await fetchWithHardTimeout(
+          NATIONAL_BIDS_PAGE,
+          {
+            method: 'GET',
+            credentials: 'include',
+            headers: {
+              'User-Agent': MOBILE_USER_AGENT,
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            },
           },
-          signal: controller.signal,
-        });
+          PUBLIC_FEED_TIMEOUT_MS
+        );
         if (!response.ok) {
           throw new Error(`GeM portal handshake returned HTTP ${response.status}`);
         }
         const cookieHeader = extractCookieHeader(response.headers);
-        const html = await response.text();
-        const csrfToken = extractCsrfTokenFromHtml(html, cookieHeader);
+        const csrfToken = extractCsrfTokenFromHtml(response.text, cookieHeader);
         if (!csrfToken) {
           throw new Error('Unable to obtain GeM public session token');
         }
@@ -527,7 +652,6 @@ export class GeMLiveSyncService {
         this.cachedSession = session;
         return session;
       } finally {
-        clearTimeout(timer);
         this.sessionPromise = null;
       }
     })();
@@ -556,81 +680,74 @@ export class GeMLiveSyncService {
     payload: Record<string, unknown>,
     session: PortalSession
   ): Promise<{ docs: PortalBid[]; total: number; expiredSession?: boolean }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PUBLIC_FEED_TIMEOUT_MS);
-    try {
-      const headers: Record<string, string> = {
-        'User-Agent': MOBILE_USER_AGENT,
-        Accept: 'application/json, text/javascript, */*; q=0.01',
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest',
-        Origin: NATIONAL_PORTAL_ORIGIN,
-        Referer: NATIONAL_BIDS_PAGE,
-      };
-      if (session.cookieHeader) {
-        headers.Cookie = session.cookieHeader;
-      }
+    const headers: Record<string, string> = {
+      'User-Agent': MOBILE_USER_AGENT,
+      Accept: 'application/json, text/javascript, */*; q=0.01',
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+      Origin: NATIONAL_PORTAL_ORIGIN,
+      Referer: NATIONAL_BIDS_PAGE,
+    };
+    if (session.cookieHeader) {
+      headers.Cookie = session.cookieHeader;
+    }
 
-      const response = await fetch(NATIONAL_BIDS_ENDPOINT, {
+    const response = await fetchWithHardTimeout(
+      NATIONAL_BIDS_ENDPOINT,
+      {
         method: 'POST',
         credentials: 'include',
         headers,
         body: `payload=${encodeURIComponent(JSON.stringify(payload))}&csrf_bd_gem_nk=${encodeURIComponent(session.csrfToken)}`,
-        signal: controller.signal,
-      });
+      },
+      PUBLIC_FEED_TIMEOUT_MS
+    );
 
-      if (response.status === 403) {
-        return { docs: [], total: 0, expiredSession: true };
-      }
-      if (!response.ok) {
-        throw new Error(`GeM public feed returned HTTP ${response.status}`);
-      }
-
-      const text = await response.text();
-      if (!text.trim().startsWith('{')) {
-        return { docs: [], total: 0, expiredSession: true };
-      }
-
-      const json = JSON.parse(text) as PortalFeedResponse;
-      const responseData = json.response?.response;
-      markNetworkOnline();
-      return {
-        docs: responseData?.docs ?? [],
-        total: responseData?.numFound ?? 0,
-      };
-    } finally {
-      clearTimeout(timer);
+    if (response.status === 403) {
+      return { docs: [], total: 0, expiredSession: true };
     }
+    if (!response.ok) {
+      throw new Error(`GeM public feed returned HTTP ${response.status}`);
+    }
+
+    if (!response.text.trim().startsWith('{')) {
+      return { docs: [], total: 0, expiredSession: true };
+    }
+
+    const json = JSON.parse(response.text) as PortalFeedResponse;
+    const responseData = json.response?.response;
+    markNetworkOnline();
+    return {
+      docs: responseData?.docs ?? [],
+      total: responseData?.numFound ?? 0,
+    };
   }
 
   private static async postGlobalBidsData(
     payload: Record<string, unknown>
   ): Promise<{ docs: PortalBid[]; total: number }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PUBLIC_FEED_TIMEOUT_MS);
-    try {
-      const response = await fetch(GLOBAL_BIDS_ENDPOINT, {
+    const response = await fetchWithHardTimeout(
+      GLOBAL_BIDS_ENDPOINT,
+      {
         method: 'POST',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         },
         body: `payload=${encodeURIComponent(JSON.stringify(payload))}&ci_csrf_token=`,
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new Error(`GeM global public feed returned HTTP ${response.status}`);
-      }
-      const json = (await response.json()) as PortalFeedResponse;
-      const responseData = json.response?.response;
-      markNetworkOnline();
-      return {
-        docs: responseData?.docs ?? [],
-        total: responseData?.numFound ?? 0,
-      };
-    } finally {
-      clearTimeout(timer);
+      },
+      PUBLIC_FEED_TIMEOUT_MS
+    );
+    if (!response.ok) {
+      throw new Error(`GeM global public feed returned HTTP ${response.status}`);
     }
+    const json = JSON.parse(response.text) as PortalFeedResponse;
+    const responseData = json.response?.response;
+    markNetworkOnline();
+    return {
+      docs: responseData?.docs ?? [],
+      total: responseData?.numFound ?? 0,
+    };
   }
 
   /**
@@ -833,8 +950,6 @@ export class GeMLiveSyncService {
     const cached = this.otherDetailsCache.get(cleanId);
     if (cached) return cached;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const session = await this.ensurePortalSession().catch(() => null);
       const headers: Record<string, string> = {
@@ -846,14 +961,17 @@ export class GeMLiveSyncService {
         headers.Cookie = session.cookieHeader;
       }
 
-      const response = await fetch(`${NATIONAL_OTHER_DETAILS_ENDPOINT}/${encodeURIComponent(cleanId)}`, {
-        method: 'GET',
-        credentials: 'include',
-        headers,
-        signal: controller.signal,
-      });
-      if (!response.ok) return null;
-      const json = (await response.json()) as {
+      const response = await fetchWithHardTimeout(
+        `${NATIONAL_OTHER_DETAILS_ENDPOINT}/${encodeURIComponent(cleanId)}`,
+        {
+          method: 'GET',
+          credentials: 'include',
+          headers,
+        },
+        8000
+      );
+      if (!response.ok || !response.text) return null;
+      const json = JSON.parse(response.text) as {
         response?: { corrigendum?: boolean; representation?: boolean };
       };
       const details: GeMBidOtherDetails = {
@@ -865,8 +983,6 @@ export class GeMLiveSyncService {
       return details;
     } catch {
       return null;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -879,38 +995,32 @@ export class GeMLiveSyncService {
     if (!cleanId) return '';
 
     const runPost = async (session: PortalSession): Promise<{ html: string; expired?: boolean }> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), PUBLIC_FEED_TIMEOUT_MS);
-      try {
-        const headers: Record<string, string> = {
-          'User-Agent': MOBILE_USER_AGENT,
-          Accept: 'text/html, */*; q=0.01',
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'X-Requested-With': 'XMLHttpRequest',
-          Origin: NATIONAL_PORTAL_ORIGIN,
-          Referer: NATIONAL_BIDS_PAGE,
-        };
-        if (session.cookieHeader) headers.Cookie = session.cookieHeader;
+      const headers: Record<string, string> = {
+        'User-Agent': MOBILE_USER_AGENT,
+        Accept: 'text/html, */*; q=0.01',
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+        Origin: NATIONAL_PORTAL_ORIGIN,
+        Referer: NATIONAL_BIDS_PAGE,
+      };
+      if (session.cookieHeader) headers.Cookie = session.cookieHeader;
 
-        const response = await fetch(
-          `${NATIONAL_CORRIGENDUM_ENDPOINT}/${encodeURIComponent(cleanId)}`,
-          {
-            method: 'POST',
-            credentials: 'include',
-            headers,
-            body: `csrf_bd_gem_nk=${encodeURIComponent(session.csrfToken)}`,
-            signal: controller.signal,
-          }
-        );
-        if (response.status === 403) return { html: '', expired: true };
-        if (!response.ok) {
-          throw new Error(`GeM corrigendum endpoint returned HTTP ${response.status}`);
-        }
-        markNetworkOnline();
-        return { html: await response.text() };
-      } finally {
-        clearTimeout(timer);
+      const response = await fetchWithHardTimeout(
+        `${NATIONAL_CORRIGENDUM_ENDPOINT}/${encodeURIComponent(cleanId)}`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: `csrf_bd_gem_nk=${encodeURIComponent(session.csrfToken)}`,
+        },
+        PUBLIC_FEED_TIMEOUT_MS
+      );
+      if (response.status === 403) return { html: '', expired: true };
+      if (!response.ok) {
+        throw new Error(`GeM corrigendum endpoint returned HTTP ${response.status}`);
       }
+      markNetworkOnline();
+      return { html: response.text };
     };
 
     let session = await this.ensurePortalSession();
@@ -931,43 +1041,36 @@ export class GeMLiveSyncService {
     if (!cleanId) return '';
 
     const runPost = async (session: PortalSession): Promise<{ html: string; expired?: boolean }> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), PUBLIC_FEED_TIMEOUT_MS);
-      try {
-        const headers: Record<string, string> = {
-          'User-Agent': MOBILE_USER_AGENT,
-          Accept: 'application/json, text/javascript, */*; q=0.01',
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'X-Requested-With': 'XMLHttpRequest',
-          Origin: NATIONAL_PORTAL_ORIGIN,
-          Referer: NATIONAL_BIDS_PAGE,
-        };
-        if (session.cookieHeader) headers.Cookie = session.cookieHeader;
+      const headers: Record<string, string> = {
+        'User-Agent': MOBILE_USER_AGENT,
+        Accept: 'application/json, text/javascript, */*; q=0.01',
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+        Origin: NATIONAL_PORTAL_ORIGIN,
+        Referer: NATIONAL_BIDS_PAGE,
+      };
+      if (session.cookieHeader) headers.Cookie = session.cookieHeader;
 
-        const response = await fetch(
-          `${NATIONAL_CORRIGENDUM_TC_ENDPOINT}/${encodeURIComponent(cleanId)}`,
-          {
-            method: 'POST',
-            credentials: 'include',
-            headers,
-            body: `csrf_bd_gem_nk=${encodeURIComponent(session.csrfToken)}`,
-            signal: controller.signal,
-          }
-        );
-        if (response.status === 403) return { html: '', expired: true };
-        if (!response.ok) {
-          throw new Error(`GeM T&C amendment endpoint returned HTTP ${response.status}`);
-        }
-        markNetworkOnline();
-        const text = await response.text();
-        if (text.trim().startsWith('{')) {
-          const parsed = JSON.parse(text) as { bcm_txt?: string };
-          return { html: typeof parsed.bcm_txt === 'string' ? parsed.bcm_txt : '' };
-        }
-        return { html: text };
-      } finally {
-        clearTimeout(timer);
+      const response = await fetchWithHardTimeout(
+        `${NATIONAL_CORRIGENDUM_TC_ENDPOINT}/${encodeURIComponent(cleanId)}`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: `csrf_bd_gem_nk=${encodeURIComponent(session.csrfToken)}`,
+        },
+        PUBLIC_FEED_TIMEOUT_MS
+      );
+      if (response.status === 403) return { html: '', expired: true };
+      if (!response.ok) {
+        throw new Error(`GeM T&C amendment endpoint returned HTTP ${response.status}`);
       }
+      markNetworkOnline();
+      if (response.text.trim().startsWith('{')) {
+        const parsed = JSON.parse(response.text) as { bcm_txt?: string };
+        return { html: typeof parsed.bcm_txt === 'string' ? parsed.bcm_txt : '' };
+      }
+      return { html: response.text };
     };
 
     let session = await this.ensurePortalSession();
@@ -987,34 +1090,28 @@ export class GeMLiveSyncService {
     const cleanId = bidId.trim();
     if (!cleanId) return '';
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PUBLIC_FEED_TIMEOUT_MS);
-    try {
-      const session = await this.ensurePortalSession().catch(() => null);
-      const headers: Record<string, string> = {
-        'User-Agent': MOBILE_USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
-        Referer: NATIONAL_BIDS_PAGE,
-      };
-      if (session?.cookieHeader) headers.Cookie = session.cookieHeader;
+    const session = await this.ensurePortalSession().catch(() => null);
+    const headers: Record<string, string> = {
+      'User-Agent': MOBILE_USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+      Referer: NATIONAL_BIDS_PAGE,
+    };
+    if (session?.cookieHeader) headers.Cookie = session.cookieHeader;
 
-      const response = await fetch(
-        `${NATIONAL_REPRESENTATION_ENDPOINT}/${encodeURIComponent(cleanId)}`,
-        {
-          method: 'GET',
-          credentials: 'include',
-          headers,
-          signal: controller.signal,
-        }
-      );
-      if (!response.ok) {
-        throw new Error(`GeM representations endpoint returned HTTP ${response.status}`);
-      }
-      markNetworkOnline();
-      return await response.text();
-    } finally {
-      clearTimeout(timer);
+    const response = await fetchWithHardTimeout(
+      `${NATIONAL_REPRESENTATION_ENDPOINT}/${encodeURIComponent(cleanId)}`,
+      {
+        method: 'GET',
+        credentials: 'include',
+        headers,
+      },
+      PUBLIC_FEED_TIMEOUT_MS
+    );
+    if (!response.ok) {
+      throw new Error(`GeM representations endpoint returned HTTP ${response.status}`);
     }
+    markNetworkOnline();
+    return response.text;
   }
 
   public static async syncFromPortal(maxPages = 3): Promise<{
@@ -1062,6 +1159,7 @@ export class GeMLiveSyncService {
       this.totalPortalOngoingCount = batch.total || this.liveCatalog.length;
       this.lastSyncTime = new Date().toISOString();
       this.notifyListeners();
+      void this.persistLiveBidsCache();
 
       const stats = this.getLiveStats();
       return {
