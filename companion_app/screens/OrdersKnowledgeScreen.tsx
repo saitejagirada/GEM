@@ -360,17 +360,26 @@ export const OrdersKnowledgeScreen: React.FC<OrdersKnowledgeScreenProps> = ({
             </View>
           ) : isOffline ? (
             <View style={styles.emptyState}>
-              <View style={[styles.emptyBadge, { backgroundColor: colors.dangerTint }]}>
-                <Text style={[styles.emptyBadgeText, { color: colors.danger }]}>!</Text>
+              <View style={[styles.emptyBadge, { backgroundColor: colors.primaryTint }]}>
+                <Text style={[styles.emptyBadgeText, { color: colors.primary }]}>↗</Text>
               </View>
-              <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>Unable to Reach GeM Portal</Text>
+              <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+                Open Official Concluded Bids &amp; Contracts
+              </Text>
               <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                Check your internet connection and retry, or open GeM executed contracts directly in your browser.
+                bidplus.gem.gov.in currently requires browser verification or your connection is offline. Open executed contracts directly on gem.gov.in or tap Retry.
               </Text>
               <PrimaryButton
+                label="Open Executed Contracts ↗"
+                onPress={() =>
+                  void Linking.openURL('https://gem.gov.in/view_contracts').catch(() => undefined)
+                }
+                style={{ marginTop: 14, minWidth: 230 }}
+              />
+              <SecondaryButton
                 label="Retry Live Sync"
                 onPress={() => loadConcludedRecords(1, false)}
-                style={{ marginTop: 14 }}
+                style={{ marginTop: 10, minWidth: 230 }}
               />
             </View>
           ) : (

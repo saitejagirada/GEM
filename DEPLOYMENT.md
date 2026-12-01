@@ -43,10 +43,9 @@ Before submitting to **Google Play** or the **Apple App Store**, complete these 
      -alias gem-upload-key -keyalg RSA -keysize 2048 -validity 10000
    ```
 2. **Switch CI/Local Build to Production Upload Keystore (`bundleRelease` / `assembleRelease`):**
-   - Current CI workflows already build optimized Hermes-bytecode Release APKs (`./gradlew assembleRelease`, `BuildConfig.DEBUG = false`) signed with the default upload/debug keystore for fast sideloading.
-   - For Google Play Store distribution, configure `signingConfigs.release` via GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and run:
-     - `./gradlew bundleRelease` → produces signed `.aab` required by Google Play Store.
-     - `./gradlew assembleRelease` → produces signed production `.apk` for direct enterprise/sideload distribution.
+   - Without keystore secrets, CI builds a standalone Debug APK (`assembleDebug` with offline `index.android.bundle` embedded) so testers avoid debug-certificate Release warnings.
+   - When Google Play upload keystore secrets are configured (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), CI automatically runs `./gradlew assembleRelease bundleRelease` to output both a signed Play Store `.aab` and a signed `.apk`.
+   - *(Note on Android Target SDK: Expo 51 (`expo-modules-core`) natively targets SDK 34; upgrading to Expo 52+ is recommended before final Google Play submission when API 35 targeting is enforced.)*
 3. **Bump Versioning:** Increment `expo.android.versionCode` and `expo.version` in `companion_app/app.json` for every store upload.
 4. **Google Play Data Safety Declaration:**
    - Declare **No user data collected or shared with third-party servers** (all profiles, bookmarks, and compliance files stay local on-device).

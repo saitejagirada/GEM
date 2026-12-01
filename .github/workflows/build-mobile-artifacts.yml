@@ -84,6 +84,14 @@ jobs:
             sed -i 's#mavenCentral()#maven { url "https://repo1.maven.org/maven2" }\n        mavenCentral()#g' "$gradle_file"
           done
 
+      - name: Bundle Offline JavaScript into Android Assets
+        working-directory: companion_app
+        run: |
+          mkdir -p android/app/src/main/assets
+          npx expo export:embed --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res || \
+            npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res
+          ls -lh android/app/src/main/assets/index.android.bundle
+
       - name: Configure Optional Play Store Release Signing
         id: android-signing
         working-directory: companion_app/android
@@ -143,18 +151,18 @@ jobs:
             echo "mode=play-signed" >> "$GITHUB_OUTPUT"
             echo "Play Store upload keystore configured -> building signed APK + Play Store AAB"
           else
-            echo "mode=release-default-key" >> "$GITHUB_OUTPUT"
-            echo "No Play Store keystore secrets found -> building Hermes Release APK with default signing key"
+            echo "mode=standalone-debug" >> "$GITHUB_OUTPUT"
+            echo "No Play Store keystore secrets found -> building standard standalone Debug APK with bundled JS (avoids debug-signed Release Play Protect flag)"
           fi
 
-      - name: Build Optimized Release Android APK (+ Play Store AAB when signed)
+      - name: Build Standalone Android APK (+ Play Store AAB when upload keystore is provided)
         working-directory: companion_app/android
         run: |
           chmod +x gradlew
           if [ "${{ steps.android-signing.outputs.mode }}" = "play-signed" ]; then
-            ./gradlew assembleRelease bundleRelease -Pandroid.suppressUnsupportedCompileSdk=35 -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+            ./gradlew assembleRelease bundleRelease -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
           else
-            ./gradlew assembleRelease -Pandroid.suppressUnsupportedCompileSdk=35 -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+            ./gradlew assembleDebug -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
           fi
 
       - name: Stage Android Artifacts
@@ -162,7 +170,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-android
-          APK_FILE=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ "${{ steps.android-signing.outputs.mode }}" = "play-signed" ]; then
+            APK_FILE=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          else
+            APK_FILE=$(find android/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          fi
           test -s "$APK_FILE"
           cp "$APK_FILE" dist-android/govt-tenders-android.apk
           echo "${{ steps.android-signing.outputs.mode }}" > dist-android/android-signing-mode.txt
@@ -520,7 +532,7 @@ jobs:
             echo "| Platform | File | Size | Mode |"
             echo "| --- | --- | --- | --- |"
             if [ -s release-bundle/govt-tenders-android.apk ]; then
-              echo "| Android APK | \`govt-tenders-android.apk\` | $(du -h release-bundle/govt-tenders-android.apk | cut -f1) | ${ANDROID_MODE} (API 35 · Hermes) |"
+              echo "| Android APK | \`govt-tenders-android.apk\` | $(du -h release-bundle/govt-tenders-android.apk | cut -f1) | ${ANDROID_MODE} (API 34) |"
             fi
             if [ -s release-bundle/govt-tenders-playstore.aab ]; then
               echo "| Android Play Store AAB | \`govt-tenders-playstore.aab\` | $(du -h release-bundle/govt-tenders-playstore.aab | cut -f1) | Play Store Signed AAB |"

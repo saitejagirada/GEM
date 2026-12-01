@@ -69,15 +69,22 @@ jobs:
             sed -i 's#mavenCentral()#maven { url "https://repo1.maven.org/maven2" }\n        mavenCentral()#g' "$gradle_file"
           done
 
-      - name: Build Optimized Release Android APK with Hermes Bytecode
+      - name: Bundle Offline JavaScript into Android Assets
+        working-directory: companion_app
+        run: |
+          mkdir -p android/app/src/main/assets
+          npx expo export:embed --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res || npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res
+          ls -la android/app/src/main/assets/
+
+      - name: Build Standalone Android APK with Gradle
         working-directory: companion_app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -Pandroid.suppressUnsupportedCompileSdk=35 -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+          ./gradlew assembleDebug -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
 
       - name: Upload Standalone APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: gem-companion-standalone-apk
-          path: companion_app/android/app/build/outputs/apk/release/*.apk
+          path: companion_app/android/app/build/outputs/apk/debug/*.apk
           retention-days: 14
