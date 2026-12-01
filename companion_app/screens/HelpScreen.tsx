@@ -302,7 +302,7 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
           />
         </View>
 
-        {/* Play Store Independent App Disclosure */}
+        {/* Play Store Independent App Disclosure & Privacy Policy */}
         <View
           style={[
             styles.disclaimerCard,
@@ -312,9 +312,21 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
           <Text style={[styles.disclaimerTitle, { color: colors.textPrimary }]}>
             About Government Tenders &amp; Services
           </Text>
-          <Text style={[styles.disclaimerText, { color: colors.textSecondary }]}>
+          <Text style={[styles.disclaimerText, { color: colors.textSecondary, marginBottom: 10 }]}>
             This is an independent mobile application with no affiliation to GeM (Government e-Marketplace) or the Government of India. Public tender listings, catalogues, and documents are fetched directly from official public endpoints on gem.gov.in, bidplus.gem.gov.in, and mkp.gem.gov.in.
           </Text>
+          <SecondaryButton
+            label="View Privacy Policy ↗"
+            onPress={() => {
+              const url = 'https://github.com/saitejagirada/GEM/blob/main/PRIVACY_POLICY.md';
+              Linking.openURL(url).catch(() => {
+                Alert.alert(
+                  'Privacy Policy',
+                  `Zero personal data is collected or sent to any third-party server. Full policy:\n${url}`
+                );
+              });
+            }}
+          />
         </View>
       </ScrollView>
     </View>

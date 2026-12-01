@@ -63,6 +63,10 @@ import {
   VaultSecurityService,
   type VaultBiometricStatus,
 } from '../services/VaultSecurityService';
+import {
+  DocumentOpenerService,
+  resolveDocumentMimeAndExt,
+} from '../services/DocumentOpenerService';
 import { formatDateSafe } from '../utils/formatters';
 import { BidDocumentViewer } from './BidDocumentViewer';
 
@@ -501,6 +505,11 @@ export const MyWorkScreen: React.FC<MyWorkScreenProps> = ({
   };
 
   const shareLocalFile = useCallback(async (name: string, uri: string, subtitle?: string) => {
+    // Try opening saved local PDF/Excel/Word/Image directly in the phone's native app / chooser first
+    const resolved = resolveDocumentMimeAndExt({ filename: name, url: uri });
+    const openRes = await DocumentOpenerService.openLocalFile(uri, resolved.mimeType, name);
+    if (openRes.ok) return;
+
     try {
       await Share.share(
         Platform.OS === 'ios'

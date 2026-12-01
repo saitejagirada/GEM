@@ -773,24 +773,43 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
                   </>
                 ) : radarErrorMessage ? (
                   <>
-                    <Text style={[styles.radarEmptyText, { color: colors.danger }]}>
-                      Could not reach bidplus.gem.gov.in right now.
+                    <Text style={[styles.radarEmptyText, { color: colors.textSecondary }]}>
+                      bidplus.gem.gov.in currently requires browser verification.
                     </Text>
-                    <Pressable
-                      onPress={() => void TenderRadarService.refreshRadar(true)}
-                      style={[
-                        styles.tinyActionPill,
-                        {
-                          marginTop: 8,
-                          backgroundColor: colors.primaryTint,
-                          borderColor: 'transparent',
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.tinyActionText, { color: colors.primary }]}>
-                        Retry Scan ↻
-                      </Text>
-                    </Pressable>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                      <Pressable
+                        onPress={() => void TenderRadarService.refreshRadar(true)}
+                        style={[
+                          styles.tinyActionPill,
+                          {
+                            backgroundColor: colors.primaryTint,
+                            borderColor: 'transparent',
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.tinyActionText, { color: colors.primary }]}>
+                          Retry Scan ↻
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          void Linking.openURL('https://bidplus.gem.gov.in/all-bids').catch(
+                            () => undefined
+                          )
+                        }
+                        style={[
+                          styles.tinyActionPill,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.tinyActionText, { color: colors.textPrimary }]}>
+                          Open GeM Bids ↗
+                        </Text>
+                      </Pressable>
+                    </View>
                   </>
                 ) : (
                   <Text style={[styles.radarEmptyText, { color: colors.textSecondary }]}>
@@ -1171,6 +1190,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
             />
           </View>
         </View>
+      </View>
+
+      {/* Play Store Independent App & Official Public Source Attribution Footer */}
+      <View
+        style={[
+          styles.sourceFooterBox,
+          { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle },
+        ]}
+      >
+        <Text style={[styles.sourceFooterText, { color: colors.textMuted }]}>
+          Public procurement data sourced directly from gem.gov.in, bidplus.gem.gov.in &amp;
+          mkp.gem.gov.in. Independent app — not affiliated with GeM or the Government of India.
+        </Text>
       </View>
 
       {/* Edit Radar Configuration Modal */}
@@ -1647,5 +1679,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: 1,
+  },
+  sourceFooterBox: {
+    marginTop: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: DESIGN_TOKENS.cardRadius,
+    borderWidth: DESIGN_TOKENS.borderWidth,
+  },
+  sourceFooterText: {
+    fontSize: 11.5,
+    lineHeight: 16.5,
+    textAlign: 'center',
   },
 });

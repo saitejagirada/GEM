@@ -1,7 +1,7 @@
 # Government Tenders & Services
 
 [![Build Android APK & iOS IPA](https://github.com/saitejagirada/GEM/actions/workflows/build-mobile-artifacts.yml/badge.svg)](https://github.com/saitejagirada/GEM/actions/workflows/build-mobile-artifacts.yml)
-[![Tests Passing](https://img.shields.io/badge/tests-191%20passed%20(38%20suites)-0B7A3B)](https://github.com/saitejagirada/GEM)
+[![Tests Passing](https://img.shields.io/badge/tests-192%20passed%20(38%20suites)-0B7A3B)](https://github.com/saitejagirada/GEM)
 [![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS%20(Expo%2051%20%2F%20RN%200.74)-0A0A0A)](companion_app/package.json)
 [![Architecture](https://img.shields.io/badge/architecture-Direct%20Phone%20%E2%86%94%20GeM%20(Zero%20Backend)-F58220)](SYSTEM_DESIGN.md)
 

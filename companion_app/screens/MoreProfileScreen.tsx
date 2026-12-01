@@ -10,7 +10,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Image,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -252,8 +254,26 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = React.memo(({
       iconBg: colors.violetTint,
       iconColor: colors.violet,
       title: t('helpSupport'),
-      subtitle: 'GeM toll-free helpdesk, training LMS & official manuals',
+      subtitle: 'Toll-free helpdesk, diagnostics, training LMS & official manuals',
       onPress: () => onNavigateTab('HELP'),
+    },
+    {
+      id: 'privacy',
+      icon: 'document',
+      iconBg: colors.surfaceSubtle,
+      iconColor: colors.textSecondary,
+      title: 'Privacy Policy',
+      subtitle: '100% on-device storage · Zero backend collection · Independent app notice',
+      onPress: () => {
+        const url = 'https://github.com/saitejagirada/GEM/blob/main/PRIVACY_POLICY.md';
+        Linking.openURL(url).catch(() => {
+          Alert.alert(
+            'Privacy Policy (Zero Data Collection)',
+            'Government Tenders & Services stores your profile, bookmarks, and Company Vault files strictly on your device. No credentials or personal files are uploaded to any server.\n\nFull policy: ' +
+              url
+          );
+        });
+      },
     },
   ];
 

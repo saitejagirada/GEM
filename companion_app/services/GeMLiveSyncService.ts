@@ -641,7 +641,9 @@ export class GeMLiveSyncService {
         const cookieHeader = extractCookieHeader(response.headers);
         const csrfToken = extractCsrfTokenFromHtml(response.text, cookieHeader);
         if (!csrfToken) {
-          throw new Error('Unable to obtain GeM public session token');
+          throw new Error(
+            'bidplus.gem.gov.in currently requires browser verification. Open official GeM Bids in your browser or tap Retry.'
+          );
         }
         markNetworkOnline();
         const session: PortalSession = {

@@ -30,7 +30,7 @@ jobs:
           node-version: 22
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -73,7 +73,7 @@ jobs:
         working-directory: companion_app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+          ./gradlew assembleRelease -Pandroid.suppressUnsupportedCompileSdk=35 -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
 
       - name: Upload Standalone APK Artifact
         uses: actions/upload-artifact@v4

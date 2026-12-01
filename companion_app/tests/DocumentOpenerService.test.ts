@@ -5,6 +5,7 @@ import {
   extractFilenameFromDisposition,
   resolveDocumentMimeAndExt,
   sanitizeDownloadFilename,
+  selectCachedDocsToPrune,
   stripFileScheme,
 } from '../services/DocumentOpenerService.ts';
 
@@ -79,5 +80,24 @@ describe('DocumentOpenerService - MIME Resolution, Sanitization & Safety Guards'
     });
     assert.equal(res.ok, false);
     assert.equal(res.reason, 'UNSAFE_URL');
+  });
+
+  it('prunes cached open-docs older than 24h or beyond newest 15 files', () => {
+    const now = 1_800_000_000_000;
+    const files: string[] = [];
+    // 18 recent files (within last hour) + 2 expired files (> 24h old)
+    for (let i = 1; i <= 18; i++) {
+      files.push(`${now - i * 60_000}-boq_${i}.xlsx`);
+    }
+    const staleOldA = `${now - 26 * 3600 * 1000}-old_a.docx`;
+    const staleOldB = `${now - 48 * 3600 * 1000}-old_b.xlsx`;
+    files.push(staleOldA, staleOldB);
+
+    const toPrune = selectCachedDocsToPrune(files, now, 15, 24 * 3600 * 1000);
+    // 20 total -> keep newest 15, prune 3 excess recent + 2 expired = 5 files
+    assert.equal(toPrune.length, 5);
+    assert.ok(toPrune.includes(staleOldA));
+    assert.ok(toPrune.includes(staleOldB));
+    assert.ok(!toPrune.includes(`${now - 60_000}-boq_1.xlsx`));
   });
 });

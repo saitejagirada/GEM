@@ -895,15 +895,30 @@ export const BidsHubScreen: React.FC<BidsHubScreenProps> = React.memo(({
             </View>
           ) : queryError || (isDefaultOngoingView && bids.length === 0) ? (
             <View style={styles.emptyContainer}>
-              <View style={[styles.emptyBadge, { backgroundColor: colors.dangerTint }]}>
-                <Text style={[styles.emptyBadgeText, { color: colors.danger }]}>!</Text>
+              <View style={[styles.emptyBadge, { backgroundColor: colors.primaryTint }]}>
+                <Text style={[styles.emptyBadgeText, { color: colors.primary }]}>↗</Text>
               </View>
-              <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>Unable to Reach GeM Portal</Text>
+              <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+                {queryError?.toLowerCase().includes('browser verification')
+                  ? 'Browser Verification Required'
+                  : 'Unable to Reach GeM Portal'}
+              </Text>
               <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
                 {queryError ||
-                  'Check your internet connection and tap Retry to fetch live tenders directly from GeM.'}
+                  'Check your internet connection and tap Retry, or open official GeM Bids directly in your browser.'}
               </Text>
-              <PrimaryButton label="Retry Live Sync" onPress={handleRefresh} style={{ marginTop: 14 }} />
+              <PrimaryButton
+                label="Open Official GeM Bids ↗"
+                onPress={() =>
+                  void Linking.openURL('https://bidplus.gem.gov.in/all-bids').catch(() => undefined)
+                }
+                style={{ marginTop: 14, minWidth: 220 }}
+              />
+              <SecondaryButton
+                label="Retry Live Sync"
+                onPress={handleRefresh}
+                style={{ marginTop: 10, minWidth: 220 }}
+              />
             </View>
           ) : (
             <View style={styles.emptyContainer}>

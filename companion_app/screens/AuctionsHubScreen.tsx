@@ -639,19 +639,28 @@ export const AuctionsHubScreen: React.FC<AuctionsHubScreenProps> = React.memo(({
               </View>
             ) : isOffline ? (
               <View style={styles.emptyContainer}>
-                <View style={[styles.emptyBadge, { backgroundColor: colors.dangerTint }]}>
-                  <Text style={[styles.emptyBadgeText, { color: colors.danger }]}>!</Text>
+                <View style={[styles.emptyBadge, { backgroundColor: colors.primaryTint }]}>
+                  <Text style={[styles.emptyBadgeText, { color: colors.primary }]}>↗</Text>
                 </View>
                 <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-                  Public auction feed unavailable
+                  Open Official GeM Reverse Auctions
                 </Text>
                 <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-                  Check your internet connection and try again. No demo auction data is shown.
+                  bidplus.gem.gov.in currently requires browser verification or your network is offline. Open live auctions directly in your browser or retry.
                 </Text>
                 <PrimaryButton
-                  label="Retry connection"
+                  label="Open Official GeM Auctions ↗"
+                  onPress={() =>
+                    void Linking.openURL('https://bidplus.gem.gov.in/all-bids').catch(
+                      () => undefined
+                    )
+                  }
+                  style={{ marginTop: 14, minWidth: 230 }}
+                />
+                <SecondaryButton
+                  label="Retry Connection"
                   onPress={() => loadAuctionBatch(1, false)}
-                  style={{ marginTop: 14 }}
+                  style={{ marginTop: 10, minWidth: 230 }}
                 />
               </View>
             ) : (

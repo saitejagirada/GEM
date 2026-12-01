@@ -242,6 +242,7 @@ interface BlobUtilLike {
     mv(from: string, to: string): Promise<boolean>;
     unlink(path: string): Promise<void>;
     mkdir(path: string): Promise<void>;
+    ls?(path: string): Promise<string[]>;
   };
   config(opts: Record<string, unknown>): {
     fetch(
@@ -283,6 +284,52 @@ function getHeaderCaseInsensitive(
     if (k.toLowerCase() === lower) return v;
   }
   return undefined;
+}
+
+const MAX_CACHED_OPEN_DOCS = 15;
+const OPEN_DOC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Pure helper computing which timestamp-prefixed cached open-doc filenames
+ * should be pruned (older than 24h OR beyond the newest 15 files).
+ */
+export function selectCachedDocsToPrune(
+  filenames: string[],
+  nowMs: number = Date.now(),
+  maxKeep: number = MAX_CACHED_OPEN_DOCS,
+  maxAgeMs: number = OPEN_DOC_MAX_AGE_MS
+): string[] {
+  const parsed = filenames.map((name) => {
+    const match = name.match(/^(\d{10,15})-/);
+    const ts = match ? Number(match[1]) : 0;
+    return { name, ts: Number.isFinite(ts) ? ts : 0 };
+  });
+  // Sort newest first
+  parsed.sort((a, b) => b.ts - a.ts);
+
+  const toDelete: string[] = [];
+  for (let idx = 0; idx < parsed.length; idx++) {
+    const item = parsed[idx];
+    const isExpired = item.ts > 0 && nowMs - item.ts > maxAgeMs;
+    if (idx >= maxKeep || isExpired) {
+      toDelete.push(item.name);
+    }
+  }
+  return toDelete;
+}
+
+async function pruneOpenDocsCache(blobUtil: BlobUtilLike, openDir: string): Promise<void> {
+  if (typeof blobUtil.fs.ls !== 'function') return;
+  try {
+    const entries = await blobUtil.fs.ls(openDir);
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    const stale = selectCachedDocsToPrune(entries);
+    for (const file of stale) {
+      await blobUtil.fs.unlink(`${openDir}/${file}`).catch(() => undefined);
+    }
+  } catch {
+    // Non-fatal cache housekeeping
+  }
 }
 
 export class DocumentOpenerService {
@@ -409,6 +456,8 @@ export class DocumentOpenerService {
       const dirExists = await blobUtil.fs.exists(openDir).catch(() => false);
       if (!dirExists) {
         await blobUtil.fs.mkdir(openDir).catch(() => undefined);
+      } else {
+        void pruneOpenDocsCache(blobUtil, openDir);
       }
 
       const headers: Record<string, string> = {

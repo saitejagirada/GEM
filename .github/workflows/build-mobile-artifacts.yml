@@ -49,7 +49,7 @@ jobs:
           node-version: 22
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -84,27 +84,100 @@ jobs:
             sed -i 's#mavenCentral()#maven { url "https://repo1.maven.org/maven2" }\n        mavenCentral()#g' "$gradle_file"
           done
 
-      - name: Build Optimized Release Android APK with Hermes Bytecode
+      - name: Configure Optional Play Store Release Signing
+        id: android-signing
+        working-directory: companion_app/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-upload.keystore
+            python3 - <<'PY'
+          from pathlib import Path
+          import os
+
+          gradle = Path("app/build.gradle")
+          text = gradle.read_text()
+          ks_pass = os.environ["ANDROID_KEYSTORE_PASSWORD"].replace("\\", "\\\\").replace("'", "\\'")
+          key_alias = os.environ["ANDROID_KEY_ALIAS"].replace("\\", "\\\\").replace("'", "\\'")
+          key_pass = os.environ["ANDROID_KEY_PASSWORD"].replace("\\", "\\\\").replace("'", "\\'")
+
+          release_signing_block = f"""        debug {{
+                      storeFile file('debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }}
+                  release {{
+                      storeFile file('release-upload.keystore')
+                      storePassword '{ks_pass}'
+                      keyAlias '{key_alias}'
+                      keyPassword '{key_pass}'
+                  }}"""
+
+          if "signingConfigs {" in text and "release {" not in text.split("signingConfigs {")[1].split("buildTypes {")[0]:
+              text = text.replace(
+                  """        debug {
+                      storeFile file('debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }""",
+                  release_signing_block,
+                  1,
+              )
+          text = text.replace(
+              "        release {\n            // Caution! In production, you need to generate your own keystore file.\n            // see https://reactnative.dev/docs/signed-apk-android.\n            signingConfig signingConfigs.debug",
+              "        release {\n            signingConfig signingConfigs.release",
+          )
+          if "signingConfig signingConfigs.release" not in text:
+              parts = text.split("buildTypes {", 1)
+              if len(parts) == 2:
+                  parts[1] = parts[1].replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release", 1)
+                  text = "buildTypes {".join(parts)
+          gradle.write_text(text)
+          PY
+            echo "mode=play-signed" >> "$GITHUB_OUTPUT"
+            echo "Play Store upload keystore configured -> building signed APK + Play Store AAB"
+          else
+            echo "mode=release-default-key" >> "$GITHUB_OUTPUT"
+            echo "No Play Store keystore secrets found -> building Hermes Release APK with default signing key"
+          fi
+
+      - name: Build Optimized Release Android APK (+ Play Store AAB when signed)
         working-directory: companion_app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+          if [ "${{ steps.android-signing.outputs.mode }}" = "play-signed" ]; then
+            ./gradlew assembleRelease bundleRelease -Pandroid.suppressUnsupportedCompileSdk=35 -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+          else
+            ./gradlew assembleRelease -Pandroid.suppressUnsupportedCompileSdk=35 -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=512m" --no-daemon --stacktrace
+          fi
 
-      - name: Stage Android APK
+      - name: Stage Android Artifacts
         working-directory: companion_app
         run: |
           set -euo pipefail
           mkdir -p dist-android
           APK_FILE=$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
           test -s "$APK_FILE"
-          cp "$APK_FILE" dist-android/gem-companion-android.apk
-          ls -lh dist-android/gem-companion-android.apk
+          cp "$APK_FILE" dist-android/govt-tenders-android.apk
+          echo "${{ steps.android-signing.outputs.mode }}" > dist-android/android-signing-mode.txt
+          AAB_FILE=$(find android/app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' 2>/dev/null | head -n 1 || true)
+          if [ -n "$AAB_FILE" ] && [ -s "$AAB_FILE" ]; then
+            cp "$AAB_FILE" dist-android/govt-tenders-playstore.aab
+          fi
+          rm -f android/app/release-upload.keystore
+          ls -lh dist-android/
 
-      - name: Upload Staging Android APK
+      - name: Upload Staging Android Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: _stage-android-apk
-          path: companion_app/dist-android/gem-companion-android.apk
+          path: companion_app/dist-android/
           retention-days: 1
           compression-level: 0
 
@@ -394,69 +467,69 @@ jobs:
           compression-level: 0
 
   package-release-artifact:
-    name: Package Combined iOS IPA + Android APK Artifact
+    name: Package Release Artifacts (Android + iOS)
     needs: [build-android, build-ios]
+    if: always() && (needs.build-android.result == 'success' || needs.build-ios.result == 'success')
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download Android APK Staging Artifact
+      - name: Download Android Staging Artifacts
+        if: needs.build-android.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: _stage-android-apk
           path: release-bundle
 
       - name: Download iOS IPA Staging Artifact
+        if: needs.build-ios.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: _stage-ios-ipa
           path: release-bundle
 
-      - name: Verify Both Binaries & Generate Manifest
+      - name: Verify Available Binaries & Generate Manifest
         run: |
           set -euo pipefail
-          test -s release-bundle/gem-companion-android.apk
-          test -s release-bundle/gem-companion-ios.ipa
+          mkdir -p release-bundle
 
-          IOS_MODE="unsigned"
+          ANDROID_MODE="not-built"
+          if [ -f release-bundle/android-signing-mode.txt ]; then
+            ANDROID_MODE=$(cat release-bundle/android-signing-mode.txt)
+            rm -f release-bundle/android-signing-mode.txt
+          fi
+
+          IOS_MODE="not-built"
           if [ -f release-bundle/ios-signing-mode.txt ]; then
             IOS_MODE=$(cat release-bundle/ios-signing-mode.txt)
             rm -f release-bundle/ios-signing-mode.txt
           fi
 
-          (cd release-bundle && sha256sum gem-companion-android.apk gem-companion-ios.ipa > SHA256SUMS.txt)
+          BINARIES=()
+          for f in govt-tenders-android.apk govt-tenders-playstore.aab gem-companion-ios.ipa; do
+            if [ -s "release-bundle/$f" ]; then
+              BINARIES+=("$f")
+            fi
+          done
+          test "${#BINARIES[@]}" -gt 0
 
-          cat > release-bundle/INSTALL.txt <<EOF
-          GeM Mobile Companion — Cross-Platform Release Bundle
-          ====================================================
-
-          Files included in this download:
-          1. gem-companion-android.apk  -> Standalone Android APK (install directly on Android / Android Studio Emulator)
-          2. gem-companion-ios.ipa      -> iOS arm64 IPA (mode: ${IOS_MODE})
-          3. SHA256SUMS.txt             -> SHA-256 verification checksums
-
-          Installing on Android:
-          - Transfer gem-companion-android.apk to your device and install, or run:
-            adb install -r gem-companion-android.apk
-
-          Installing on iOS:
-          - If signed: install via Apple Configurator 2, Xcode Devices, or TestFlight/Ad-Hoc distribution.
-          - If unsigned: sideload onto your iPhone/iPad using AltStore, SideStore, Sideloadly, or TrollStore,
-            or add Apple signing secrets (IOS_P12_BASE64, IOS_P12_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64,
-            IOS_TEAM_ID) in GitHub Repository Settings -> Secrets to produce a directly signed IPA.
-          EOF
-
-          APK_SIZE=$(du -h release-bundle/gem-companion-android.apk | cut -f1)
-          IPA_SIZE=$(du -h release-bundle/gem-companion-ios.ipa | cut -f1)
+          (cd release-bundle && sha256sum "${BINARIES[@]}" > SHA256SUMS.txt)
 
           {
-            echo "## GeM Mobile Companion — Combined Download Ready"
-            echo ""
-            echo "Download the single artifact **\`gem-companion-ios-and-android\`** below — it contains both the iOS \`.ipa\` and Android \`.apk\`."
+            echo "## Government Tenders & Services — Release Artifacts Ready"
             echo ""
             echo "| Platform | File | Size | Mode |"
             echo "| --- | --- | --- | --- |"
-            echo "| Android | \`gem-companion-android.apk\` | ${APK_SIZE} | Standalone APK |"
-            echo "| iOS | \`gem-companion-ios.ipa\` | ${IPA_SIZE} | ${IOS_MODE} IPA |"
+            if [ -s release-bundle/govt-tenders-android.apk ]; then
+              echo "| Android APK | \`govt-tenders-android.apk\` | $(du -h release-bundle/govt-tenders-android.apk | cut -f1) | ${ANDROID_MODE} (API 35 · Hermes) |"
+            fi
+            if [ -s release-bundle/govt-tenders-playstore.aab ]; then
+              echo "| Android Play Store AAB | \`govt-tenders-playstore.aab\` | $(du -h release-bundle/govt-tenders-playstore.aab | cut -f1) | Play Store Signed AAB |"
+            fi
+            if [ -s release-bundle/gem-companion-ios.ipa ]; then
+              echo "| iOS IPA | \`gem-companion-ios.ipa\` | $(du -h release-bundle/gem-companion-ios.ipa | cut -f1) | ${IOS_MODE} IPA |"
+            else
+              echo "| iOS IPA | *(skipped / runner unavailable)* | — | Re-run workflow to retry macOS job |"
+            fi
             echo ""
             echo "### SHA-256 Checksums"
             echo '```'
@@ -466,10 +539,10 @@ jobs:
 
           ls -lh release-bundle/
 
-      - name: Upload Final Combined Artifact (iOS IPA + Android APK)
+      - name: Upload Final Release Artifact Bundle
         uses: actions/upload-artifact@v4
         with:
-          name: gem-companion-ios-and-android
+          name: govt-tenders-release-artifacts
           path: release-bundle/
           retention-days: 30
           compression-level: 0
