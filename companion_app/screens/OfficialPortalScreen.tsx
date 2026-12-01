@@ -21,7 +21,7 @@ import { DataNotice } from '../components/DataNotice';
 import { PrimaryButton, SecondaryButton, StatusBadge } from '../components/SharedUI';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const GEM_MARK_IMG = require('../assets/gem-mark.png');
+const APP_MARK_IMG = require('../assets/app-mark.png');
 
 interface OfficialPortalScreenProps {
   onBack: () => void;
@@ -75,17 +75,17 @@ export const OfficialPortalScreen: React.FC<OfficialPortalScreenProps> = ({ onBa
             <View
               style={[
                 styles.portalMarkFrame,
-                { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle },
+                { backgroundColor: '#0A0A0A', borderColor: colors.borderSubtle },
               ]}
             >
-              <Image source={GEM_MARK_IMG} style={styles.portalMarkImg} resizeMode="contain" />
+              <Image source={APP_MARK_IMG} style={styles.portalMarkImg} resizeMode="contain" />
             </View>
             <View style={styles.introCopy}>
               <Text style={[styles.introTitle, { color: colors.textPrimary }]}>
-                Continue on the Government e-Marketplace
+                Open Official Portal in Browser
               </Text>
               <Text style={[styles.introText, { color: colors.textSecondary }]}>
-                Use the official portal for anything that requires your GeM account. Our companion stays available for public discovery and document preparation.
+                Government Tenders &amp; Services is an independent app not affiliated with GeM or the Government of India. Login, OTP, bidding, and uploads open directly on official gem.gov.in pages.
               </Text>
             </View>
           </View>

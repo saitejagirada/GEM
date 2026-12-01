@@ -25,6 +25,7 @@ import {
   View,
 } from 'react-native';
 import { ThemeProvider, useTheme, DESIGN_TOKENS } from './theme/ThemeContext';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AnimatedProfileIcon, AppIcon, type AppIconName } from './components/AppIcons';
 import { NativeDailyNotifications } from './services/NativeDailyNotifications';
 import { HomeScreen, type HomeNavigateParams } from './screens/HomeScreen';
@@ -45,13 +46,13 @@ import { isNetworkOnline } from './utils/network';
 import type { DeconstructedBidDoc } from './types/index';
 import type { MarketplaceCategory } from './services/MarketplaceService';
 
-// Official GeM brand assets bundled locally for instant 0ms rendering
+// Brand assets bundled locally for instant 0ms rendering
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const GEM_MARK_IMG = require('./assets/gem-mark.png');
+const APP_MARK_IMG = require('./assets/app-mark.png');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const GEM_LOGO_LIGHT_IMG = require('./assets/gem-logo-full.png');
+const APP_LOGO_LIGHT_IMG = require('./assets/app-logo-light.png');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const GEM_LOGO_DARK_IMG = require('./assets/gem-logo-dark.png');
+const APP_LOGO_DARK_IMG = require('./assets/app-logo-dark.png');
 
 export type MainTab = 'HOME' | 'SEARCH' | 'BIDS' | 'AUCTIONS' | 'MORE';
 export type SubScreen =
@@ -169,7 +170,7 @@ const MainAppContent: React.FC = () => {
       lastBackPressTime = now;
       if (Platform.OS === 'android') {
         Alert.alert(
-          'Exit GeM Mobile Companion',
+          'Exit Government Tenders & Services',
           'Are you sure you want to exit the application?',
           [
             { text: 'Cancel', style: 'cancel' },
@@ -204,7 +205,8 @@ const MainAppContent: React.FC = () => {
     try {
       const online = await isNetworkOnline();
       if (!online) {
-        setBids([]);
+        const cached = GeMLiveSyncService.getLiveBids();
+        setBids(cached);
         return;
       }
 
@@ -220,11 +222,23 @@ const MainAppContent: React.FC = () => {
     }
   }, []);
 
+  // Hydrate last 30 live bids from local cache in ~15ms so Home & Bids open instantaneously on weak 4G
   useEffect(() => {
+    let active = true;
+    void GeMLiveSyncService.hydrateCachedBids().then((cached) => {
+      if (!active || cached.bids.length === 0) return;
+      setBids((prev) => (prev.length > 0 ? prev : cached.bids));
+      if (cached.totalPortalBids > 0) {
+        setTotalPortalBids((prev) => (prev > 0 ? prev : cached.totalPortalBids));
+      }
+    });
     const task = InteractionManager.runAfterInteractions(() => {
       void loadData();
     });
-    return () => task.cancel();
+    return () => {
+      active = false;
+      task.cancel();
+    };
   }, [loadData]);
 
   // Wire real Android/iOS OS Notification Center + Background Fetch well after first paint
@@ -426,24 +440,23 @@ const MainAppContent: React.FC = () => {
             },
           ]}
         >
-          {/* Left: Real Official GeM Pinwheel Logo + Wordmark */}
+          {/* Left: Independent Black & White Brand Mark + App Name */}
           <Pressable
             style={styles.brandRow}
             unstable_pressDelay={0}
             hitSlop={8}
-            onPress={() => {
-              setActiveTab('HOME');
-              setSubScreen('NONE');
-            }}
+            onPress={() => activateMainTab('HOME')}
           >
-            <Image source={GEM_MARK_IMG} style={styles.gemLogoMark} resizeMode="contain" />
+            <Image source={APP_MARK_IMG} style={styles.gemLogoMark} resizeMode="contain" />
             <View style={styles.brandTextCol}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={[styles.brandGeM, { color: colors.primary }]}>GeM</Text>
+                <Text style={[styles.brandGeM, { color: colors.textPrimary }]} numberOfLines={1}>
+                  Govt Tenders
+                </Text>
                 <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
               </View>
-              <Text style={[styles.brandSubtitle, { color: colors.textSecondary }]}>
-                Government e-Marketplace
+              <Text style={[styles.brandSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                &amp; Services
               </Text>
             </View>
           </Pressable>
@@ -797,38 +810,38 @@ const MainAppContent: React.FC = () => {
         />
       )}
 
-      {/* Branded GeM Startup Launch Overlay (Zero blank screen on app start) */}
+      {/* Branded Startup Launch Overlay (Zero blank screen on app start) */}
       {showSplash && (
         <Animated.View
           pointerEvents="none"
           style={[
             styles.splashOverlay,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: '#0A0A0A',
               opacity: splashOpacity,
             },
           ]}
         >
           <View style={styles.splashCenter}>
             <Image
-              source={isDark ? GEM_LOGO_DARK_IMG : GEM_LOGO_LIGHT_IMG}
+              source={isDark ? APP_LOGO_DARK_IMG : APP_LOGO_LIGHT_IMG}
               style={styles.splashLogo}
               resizeMode="contain"
             />
             <View style={styles.splashAccentBar}>
-              <View style={{ flex: 1, backgroundColor: '#F58220', borderRadius: 2 }} />
-              <View style={{ flex: 1, backgroundColor: '#78BE20', borderRadius: 2 }} />
-              <View style={{ flex: 1, backgroundColor: '#0B4F71', borderRadius: 2 }} />
+              <View style={{ flex: 1, backgroundColor: '#FFFFFF', borderRadius: 2 }} />
+              <View style={{ flex: 1, backgroundColor: '#737373', borderRadius: 2 }} />
+              <View style={{ flex: 1, backgroundColor: '#3A3A3A', borderRadius: 2 }} />
             </View>
-            <Text style={[styles.splashTagline, { color: colors.textSecondary }]}>
-              Efficient · Transparent · Inclusive
+            <Text style={[styles.splashTagline, { color: '#D4D4D4' }]}>
+              Public Tenders · Services · Bid Prep
             </Text>
           </View>
 
           <View style={styles.splashFooter}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={[styles.splashFooterText, { color: colors.textMuted }]}>
-              Connecting directly to live GeM feeds…
+            <ActivityIndicator size="small" color="#FFFFFF" />
+            <Text style={[styles.splashFooterText, { color: '#9E9E9E' }]}>
+              Independent app · Loading public procurement feeds…
             </Text>
           </View>
         </Animated.View>
@@ -839,9 +852,11 @@ const MainAppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <MainAppContent />
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <MainAppContent />
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }
 

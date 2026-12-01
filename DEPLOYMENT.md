@@ -10,11 +10,11 @@ This guide covers taking **GeM Mobile Companion** (`companion_app/`) to producti
 
 | Property | Value |
 | :--- | :--- |
-| **App Name** | `GeM National Portal` |
-| **Slug** | `gem-mobile-companion` |
+| **App Name** | `Government Tenders & Services` |
+| **Slug** | `government-tenders-services` |
 | **Version** | `2.1.0` |
-| **Android Package / `versionCode`** | `gov.gem.companion` / `3` |
-| **iOS Bundle ID / `buildNumber`** | `gov.gem.companion` / `3` |
+| **Android Package / `versionCode`** | `com.govttenders.services` / `4` |
+| **iOS Bundle ID / `buildNumber`** | `com.govttenders.services` / `4` |
 | **Framework** | Expo `~51.0.0` · React Native `0.74.1` · React `18.2.0` · TypeScript `5.3` |
 
 ---

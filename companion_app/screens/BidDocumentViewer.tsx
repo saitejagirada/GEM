@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Linking,
   Modal,
   NativeModules,
@@ -32,6 +33,7 @@ import type {
   OfficialBidFileFormat,
 } from '../types/index';
 import { BidDocService } from '../services/BidDocService';
+import { DocumentOpenerService } from '../services/DocumentOpenerService';
 import { LocalPdfScanner } from '../services/LocalPdfScanner';
 import { PortalDocService } from '../services/PortalDocService';
 import { useTheme } from '../theme/ThemeContext';
@@ -133,6 +135,7 @@ export const BidDocumentViewer: React.FC<BidDocumentViewerProps> = ({
   const [isProbingFormat, setIsProbingFormat] = useState(false);
   const [localPdfUri, setLocalPdfUri] = useState<string | null>(null);
   const [isPreparingPdf, setIsPreparingPdf] = useState(false);
+  const [isOpeningExternal, setIsOpeningExternal] = useState(false);
   const [showSlowOpenHint, setShowSlowOpenHint] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
@@ -360,11 +363,64 @@ export const BidDocumentViewer: React.FC<BidDocumentViewerProps> = ({
       selectDocument(matchedDoc);
       return;
     }
+    const linkFmt = PortalDocService.inferFileFormat(clean);
+    if (linkFmt !== 'WEB') {
+      void openInNativeApp(clean, undefined, linkFmt);
+      return;
+    }
     Linking.openURL(clean).catch(() => undefined);
   };
 
+  const openInNativeApp = async (
+    targetUrl: string = selectedDocument.url,
+    targetFilename: string | null = resolvedFilename,
+    targetFormat: OfficialBidFileFormat = format
+  ) => {
+    if (isOpeningExternal) return;
+    if (targetFormat === 'WEB') {
+      Linking.openURL(targetUrl).catch(() => undefined);
+      return;
+    }
+    setIsOpeningExternal(true);
+    try {
+      // If we already have the local cached PDF on disk, open it straight in the OS viewer/chooser
+      if (targetFormat === 'PDF' && localPdfUri && targetUrl === selectedDocument.url) {
+        const localRes = await DocumentOpenerService.openLocalFile(
+          localPdfUri,
+          'application/pdf',
+          targetFilename || `${bid.bidNumber.replace(/[^\w.-]/g, '_')}.pdf`
+        );
+        if (localRes.ok) return;
+      }
+
+      const res = await DocumentOpenerService.downloadAndOpenRemoteDocument({
+        url: targetUrl,
+        label: selectedDocument.label,
+        filename: targetFilename,
+        format: targetFormat,
+      });
+
+      if (!res.ok) {
+        Alert.alert(
+          res.reason === 'NO_APP' ? 'No Compatible App Found' : 'Could Not Open File',
+          res.message ||
+            'No app on this phone could open this file type. You can install Excel, Google Sheets, Word, or Google Docs, or open the link in your browser.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open in Browser',
+              onPress: () => void Linking.openURL(targetUrl).catch(() => undefined),
+            },
+          ]
+        );
+      }
+    } finally {
+      setIsOpeningExternal(false);
+    }
+  };
+
   const openInSystemViewer = () => {
-    Linking.openURL(selectedDocument.url).catch(() => undefined);
+    void openInNativeApp(selectedDocument.url, resolvedFilename, format);
   };
 
   const shareDocumentLink = () => {
@@ -532,11 +588,23 @@ export const BidDocumentViewer: React.FC<BidDocumentViewerProps> = ({
               </Text>
               <View style={styles.errorActions}>
                 <Pressable
-                  style={[styles.primaryActionBtn, { backgroundColor: colors.primary }]}
+                  style={[
+                    styles.primaryActionBtn,
+                    { backgroundColor: colors.primary, opacity: isOpeningExternal ? 0.72 : 1 },
+                  ]}
+                  disabled={isOpeningExternal}
                   onPress={openInSystemViewer}
                 >
                   <Text style={[styles.primaryActionText, { color: colors.textInverse }]}>
-                    Open {format === 'WEB' ? 'Official Page' : format === 'DOC' ? 'Word Document' : `${format} File`} ↗
+                    {isOpeningExternal
+                      ? 'Downloading & opening…'
+                      : format === 'WEB'
+                        ? 'Open Official Page ↗'
+                        : format === 'DOC'
+                          ? 'Open in Word / App Chooser'
+                          : format === 'XLSX' || format === 'CSV'
+                            ? `Open ${format} in Excel / Sheets`
+                            : `Open ${format} in App`}
                   </Text>
                 </Pressable>
                 <Pressable

@@ -1,11 +1,11 @@
-# GeM Mobile Companion
+# Government Tenders & Services
 
 [![Build Android APK & iOS IPA](https://github.com/saitejagirada/GEM/actions/workflows/build-mobile-artifacts.yml/badge.svg)](https://github.com/saitejagirada/GEM/actions/workflows/build-mobile-artifacts.yml)
-[![Tests Passing](https://img.shields.io/badge/tests-183%20passed%20(36%20suites)-0B7A3B)](https://github.com/saitejagirada/GEM)
-[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS%20(Expo%2051%20%2F%20RN%200.74)-0B4F71)](companion_app/package.json)
+[![Tests Passing](https://img.shields.io/badge/tests-191%20passed%20(38%20suites)-0B7A3B)](https://github.com/saitejagirada/GEM)
+[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS%20(Expo%2051%20%2F%20RN%200.74)-0A0A0A)](companion_app/package.json)
 [![Architecture](https://img.shields.io/badge/architecture-Direct%20Phone%20%E2%86%94%20GeM%20(Zero%20Backend)-F58220)](SYSTEM_DESIGN.md)
 
-A production-ready mobile companion application for Indian government vendors and buyers using the **Government e-Marketplace ([gem.gov.in](https://gem.gov.in))**.
+An **independent** mobile companion application (no affiliation with GeM or the Government of India) for discovering public Indian government tenders, catalogues, and services sourced directly from public endpoints on **[gem.gov.in](https://gem.gov.in)**.
 
 Built with **React Native, Expo, and TypeScript**, the app communicates **directly from the user's phone to official GeM public endpoints** (`bidplus.gem.gov.in` and `mkp.gem.gov.in`) with **zero custom backend server required**, **zero stored GeM credentials**, on-device PDF tender intelligence, real Android/iOS OS Notification Center alerts, and verified handoffs to official `*.gem.gov.in` portals for authenticated bidding and submissions.
 

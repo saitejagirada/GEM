@@ -35,7 +35,7 @@ import {
 import type { UserAgentProfile } from '../types/index';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const GEM_MARK_IMG = require('../assets/gem-mark.png');
+const APP_MARK_IMG = require('../assets/app-mark.png');
 
 export interface MoreProfileScreenProps {
   onNavigateTab: (
@@ -379,7 +379,7 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = React.memo(({
         </View>
       </View>
 
-      {/* 1. Branded GeM Hero Card */}
+      {/* 1. Independent App Hero Card */}
       <View
         style={[
           styles.heroCard,
@@ -390,10 +390,10 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = React.memo(({
           <View
             style={[
               styles.gemLogoFrame,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle },
+              { backgroundColor: '#0A0A0A', borderColor: colors.borderSubtle },
             ]}
           >
-            <Image source={GEM_MARK_IMG} style={styles.gemLogoImg} resizeMode="contain" />
+            <Image source={APP_MARK_IMG} style={styles.gemLogoImg} resizeMode="contain" />
           </View>
           <View style={{ flex: 1 }}>
             <Text
@@ -402,11 +402,11 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = React.memo(({
                 { color: colors.textPrimary, fontSize: 16 * fontMultiplier },
               ]}
             >
-              GeM Mobile Companion
+              Government Tenders &amp; Services
             </Text>
             <Text style={[styles.heroSub, { color: colors.textSecondary }]}>
-              Direct access to live GeM products, 380+ services, active tenders, and inline buyer
-              PDFs.
+              Independent tool for browsing public procurement tenders, 380+ services, and local bid
+              document preparation.
             </Text>
           </View>
         </View>
@@ -620,7 +620,7 @@ export const MoreProfileScreen: React.FC<MoreProfileScreenProps> = React.memo(({
       </View>
 
       <Text style={[styles.versionFooter, { color: colors.textMuted }]}>
-        GeM Mobile Companion v2.1 · Beta · Direct Phone ↔ GeM Public Portal
+        Government Tenders &amp; Services v2.1 · Independent App (Not affiliated with GeM or Govt. of India) · Public data sourced from gem.gov.in
       </Text>
 
       <BusinessProfileModal

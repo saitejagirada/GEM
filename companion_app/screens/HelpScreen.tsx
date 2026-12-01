@@ -14,14 +14,20 @@ import {
   ScrollView,
   Alert,
   Linking,
+  Platform,
   Pressable,
+  Share,
 } from 'react-native';
 import { useTheme, DESIGN_TOKENS } from '../theme/ThemeContext';
 import { AppIcon, type AppIconName } from '../components/AppIcons';
 import {
   SearchField,
   PrimaryButton,
+  SecondaryButton,
 } from '../components/SharedUI';
+import { getEndpointHealthSnapshot } from '../utils/httpTimeout';
+import { GeMLiveSyncService } from '../services/GeMLiveSyncService';
+import { TenderRadarService } from '../services/TenderRadarService';
 
 export interface HelpScreenProps {
   onBack?: () => void;
@@ -131,6 +137,38 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
   const handleOpenResource = (res: ResourceItem) => {
     Linking.openURL(res.url).catch(() => {
       Alert.alert(res.title, `Visit ${res.url} in your browser.`);
+    });
+  };
+
+  const handleShareDiagnostics = () => {
+    const endpoints = getEndpointHealthSnapshot();
+    const liveStats = GeMLiveSyncService.getLiveStats();
+    const radarState = TenderRadarService.getState();
+
+    const endpointLines =
+      endpoints.length > 0
+        ? endpoints.map(
+            (e) =>
+              `- ${e.host}: status=${e.lastStatus}, ok=${e.ok}, ${e.latencyMs}ms (${e.checkedAtIso})`
+          )
+        : ['- No endpoint requests recorded in this session yet'];
+
+    const report = [
+      'Government Tenders & Services — Zero-PII Diagnostic Report',
+      'App: v2.1.0 (com.govttenders.services)',
+      `OS: ${Platform.OS} ${String(Platform.Version ?? '')}`.trim(),
+      `Live Bids Cached: ${liveStats.syncedLocalBidsCount} (Ongoing: ${liveStats.ongoingBidsCount})`,
+      `Watchlist Count: ${radarState.watched.length} | Radar Keywords Count: ${radarState.config.keywords.length}`,
+      'Endpoint Health:',
+      ...endpointLines,
+      'Privacy: Contains zero personal info, keywords, or documents.',
+    ].join('\n');
+
+    Share.share({
+      title: 'Diagnostic Info — Government Tenders & Services',
+      message: report,
+    }).catch(() => {
+      Alert.alert('Diagnostic Info (Zero-PII)', report);
     });
   };
 
@@ -244,12 +282,61 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
             );
           })}
         </View>
+        {/* Zero-PII Diagnostic Snapshot Card */}
+        <View
+          style={[
+            styles.disclaimerCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.disclaimerTitle, { color: colors.textPrimary }]}>
+            App Diagnostics (Zero-PII)
+          </Text>
+          <Text style={[styles.disclaimerText, { color: colors.textSecondary, marginBottom: 10 }]}>
+            Share or copy app version, OS, last portal endpoint HTTP status, and local cache counts
+            when reporting an issue. Contains zero personal data, keywords, or files.
+          </Text>
+          <SecondaryButton
+            label="Copy / Share Diagnostic Info"
+            onPress={handleShareDiagnostics}
+          />
+        </View>
+
+        {/* Play Store Independent App Disclosure */}
+        <View
+          style={[
+            styles.disclaimerCard,
+            { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle },
+          ]}
+        >
+          <Text style={[styles.disclaimerTitle, { color: colors.textPrimary }]}>
+            About Government Tenders &amp; Services
+          </Text>
+          <Text style={[styles.disclaimerText, { color: colors.textSecondary }]}>
+            This is an independent mobile application with no affiliation to GeM (Government e-Marketplace) or the Government of India. Public tender listings, catalogues, and documents are fetched directly from official public endpoints on gem.gov.in, bidplus.gem.gov.in, and mkp.gem.gov.in.
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  disclaimerCard: {
+    marginTop: 18,
+    padding: 14,
+    borderRadius: DESIGN_TOKENS.cardRadius,
+    borderWidth: DESIGN_TOKENS.borderWidth,
+  },
+  disclaimerTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  disclaimerText: {
+    fontSize: 12,
+    lineHeight: 17.5,
+  },
   container: {
     flex: 1,
   },

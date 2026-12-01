@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "GeM National Portal",
-    "slug": "gem-mobile-companion",
+    "name": "Government Tenders & Services",
+    "slug": "government-tenders-services",
     "version": "2.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -9,32 +9,31 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#FFFFFF"
+      "backgroundColor": "#0A0A0A"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "gov.gem.companion",
-      "buildNumber": "3",
+      "bundleIdentifier": "com.govttenders.services",
+      "buildNumber": "4",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Used to capture inspection evidence photos when preparing tender records.",
         "NSPhotoLibraryUsageDescription": "Used to attach local photos and PDFs to your tender preparation workspace.",
+        "NSFaceIDUsageDescription": "Used when you enable optional biometric lock for your private on-device Company Document Vault.",
         "UIBackgroundModes": [
           "fetch"
         ]
       }
     },
     "android": {
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FFFFFF"
+        "backgroundColor": "#0A0A0A"
       },
-      "package": "gov.gem.companion",
+      "package": "com.govttenders.services",
       "permissions": [
         "CAMERA",
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION",
         "INTERNET",
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
@@ -47,8 +46,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/icon.png",
-          "color": "#0B4F71"
+          "icon": "./assets/notification-icon.png",
+          "color": "#0A0A0A"
         }
       ]
     ]

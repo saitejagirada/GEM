@@ -38,6 +38,7 @@ import type {
   WorkspaceDocument,
 } from '../types/index';
 import { BidDocService } from '../services/BidDocService';
+import { DocumentOpenerService } from '../services/DocumentOpenerService';
 import {
   CompanyDocLockerService,
   type CompanyLockerDocument,
@@ -368,6 +369,9 @@ export const BidInspectorScreen: React.FC<BidInspectorScreenProps> = ({
     Alert.alert('Document preparation', 'Choose this bid from the document preparation workspace.');
   };
 
+  const openingExternalDocRef = useRef(false);
+  const [openingDocId, setOpeningDocId] = useState<string | null>(null);
+
   const handleOpenDoc = (documentId = officialDocuments[0]?.id) => {
     const targetDocument =
       officialDocuments.find((document) => document.id === documentId) || officialDocuments[0];
@@ -376,11 +380,25 @@ export const BidInspectorScreen: React.FC<BidInspectorScreenProps> = ({
       return;
     }
     const format = targetDocument.fileFormat || PortalDocService.inferFileFormat(targetDocument.url);
-    if (format !== 'PDF' && (format === 'XLSX' || format === 'CSV')) {
-      Linking.openURL(targetDocument.url).catch(() => {
-        setSelectedDocumentId(targetDocument.id);
-        setDocumentViewerVisible(true);
-      });
+    if (format === 'XLSX' || format === 'CSV' || format === 'DOC' || format === 'ZIP') {
+      if (openingExternalDocRef.current) return;
+      openingExternalDocRef.current = true;
+      setOpeningDocId(targetDocument.id);
+      void DocumentOpenerService.downloadAndOpenRemoteDocument({
+        url: targetDocument.url,
+        label: targetDocument.label,
+        format,
+      })
+        .then((res) => {
+          if (!res.ok) {
+            setSelectedDocumentId(targetDocument.id);
+            setDocumentViewerVisible(true);
+          }
+        })
+        .finally(() => {
+          openingExternalDocRef.current = false;
+          setOpeningDocId(null);
+        });
       return;
     }
     setSelectedDocumentId(targetDocument.id);
@@ -644,14 +662,18 @@ export const BidInspectorScreen: React.FC<BidInspectorScreenProps> = ({
                 (isPdf ? 'Official GeM PDF · Read inside app' : `Official ${format} file`)}
             </Text>
           </View>
-          <Text
-            style={[
-              styles.docActionCue,
-              { color: isPdf ? colors.primary : colors.textSecondary },
-            ]}
-          >
-            {isPdf ? 'Read ›' : 'Open ↗'}
-          </Text>
+          {openingDocId === document.id ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Text
+              style={[
+                styles.docActionCue,
+                { color: isPdf ? colors.primary : colors.textSecondary },
+              ]}
+            >
+              {isPdf ? 'Read ›' : 'Open ↗'}
+            </Text>
+          )}
         </Pressable>
       </View>
     );

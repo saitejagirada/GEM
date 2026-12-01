@@ -40,7 +40,7 @@ import {
 import type { DeconstructedBidDoc } from '../types/index';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const GEM_MARK_IMG = require('../assets/gem-mark.png');
+const APP_MARK_IMG = require('../assets/app-mark.png');
 
 interface NotificationCardProps {
   notification: DailyTrackerNotification;
@@ -91,10 +91,10 @@ export const ChatGptNotificationCard: React.FC<NotificationCardProps> = ({
         <View
           style={[
             styles.appIconTile,
-            { backgroundColor: colors.surface, borderColor: colors.borderSubtle },
+            { backgroundColor: '#0A0A0A', borderColor: colors.borderSubtle },
           ]}
         >
-          <Image source={GEM_MARK_IMG} style={styles.appIconImg} resizeMode="contain" />
+          <Image source={APP_MARK_IMG} style={styles.appIconImg} resizeMode="contain" />
         </View>
 
         <View style={styles.notifBodyCol}>
