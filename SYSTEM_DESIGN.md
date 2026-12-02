@@ -1,4 +1,4 @@
-# System Design & Mobile Architecture
+# Architecture
 
 This document explains the end-to-end architecture, on-device intelligence engines, state/caching strategy, notification lifecycle, and startup performance design of the **GeM Mobile Companion** (`companion_app/`).
 
