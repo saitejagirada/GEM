@@ -54,7 +54,7 @@ npm start           # Start Expo Metro dev server
 ## Documentation
 
 - [companion_app/README.md](companion_app/README.md) — Mobile package structure and local build commands
-- [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) — App architecture, navigation, and on-device engines
+- [Architecture.md](SYSTEM_DESIGN.md) — App architecture, navigation, and on-device engines
 - [API.md](API.md) — Public GeM endpoint integration and portal handoff URLs
 - [BACKEND.md](BACKEND.md) — Local storage schema and optional ingestion module
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Android APK/AAB, iOS IPA, signing, and CI/CD guide
